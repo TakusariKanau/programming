@@ -133,13 +133,35 @@
 
         const seedWidth = Math.max(1, gardenBounds.width - 24);
         const seedHeight = Math.max(1, gardenBounds.height - 24);
-        for (let i = 0; i < 170; i += 1) {
-          const x = gardenBounds.x + 12 + ((i * 73.17) % seedWidth);
-          const y = gardenBounds.y + 12 + ((i * 41.93) % seedHeight);
-          const radius = i % 5 === 0 ? 1.15 : 0.7;
-          garden.beginFill(palette.grain[i % palette.grain.length], i % 3 === 0 ? 0.42 : 0.27);
+        let seed = 1640531527;
+        const nextGrainValue = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+        const grainCount = Math.min(
+          520,
+          Math.max(220, Math.round((seedWidth * seedHeight) / 1100))
+        );
+
+        for (let i = 0; i < grainCount; i += 1) {
+          const x = gardenBounds.x + 12 + nextGrainValue() * seedWidth;
+          const y = gardenBounds.y + 12 + nextGrainValue() * seedHeight;
+          const radius = 0.65 + nextGrainValue() * 0.85;
+          const color = palette.grain[Math.floor(nextGrainValue() * palette.grain.length)];
+          garden.beginFill(color, 0.2 + nextGrainValue() * 0.22);
           garden.drawCircle(x, y, radius);
           garden.endFill();
+        }
+
+        const grainStrokeCount = Math.round(grainCount * 0.14);
+        for (let i = 0; i < grainStrokeCount; i += 1) {
+          const x = gardenBounds.x + 12 + nextGrainValue() * seedWidth;
+          const y = gardenBounds.y + 12 + nextGrainValue() * seedHeight;
+          const length = 1 + nextGrainValue() * 2;
+          const angle = (nextGrainValue() - 0.5) * 0.45;
+          garden.lineStyle(0.7, palette.grain[i % palette.grain.length], 0.16);
+          garden.moveTo(x, y);
+          garden.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
         }
 
         app.stage.addChild(garden);
