@@ -51,6 +51,10 @@
         pivotHighlight: 0xe5ddcb
       };
 
+      const minimumDurationMinutes = 1;
+      const maximumDurationMinutes = 240;
+      let durationMinutes = 25;
+
       const app = new PIXI.Application({
         width: window.innerWidth,
         height: window.innerHeight,
@@ -65,6 +69,7 @@
 
       let gardenBounds;
       let axisPosition = null;
+      let startNotice = "";
 
       function addText(container, text, x, y, style) {
         const label = new PIXI.Text(text, style);
@@ -74,6 +79,109 @@
         return label;
       }
 
+      function addButton(container, x, y, width, height, text, onPress, options = {}) {
+        const button = new PIXI.Container();
+        button.x = x;
+        button.y = y;
+
+        const background = new PIXI.Graphics();
+        background.beginFill(options.fill ?? 0xe6e1d6);
+        background.drawRoundedRect(0, 0, width, height, 7);
+        background.endFill();
+        background.lineStyle(1, options.border ?? palette.sandEdge, 0.9);
+        background.drawRoundedRect(0, 0, width, height, 7);
+        button.addChild(background);
+
+        const label = new PIXI.Text(text, {
+          fontFamily: "sans-serif",
+          fontSize: options.fontSize ?? 16,
+          fontWeight: options.fontWeight ?? "500",
+          fill: options.color ?? palette.ink
+        });
+        label.anchor.set(0.5);
+        label.x = width / 2;
+        label.y = height / 2;
+        button.addChild(label);
+
+        button.eventMode = "static";
+        button.hitArea = new PIXI.Rectangle(0, 0, width, height);
+        const disabled = options.disabled ?? false;
+        button.alpha = disabled ? 0.48 : 1;
+        button.cursor = disabled ? "default" : "pointer";
+        button.on("pointerdown", (event) => {
+          if (!disabled) {
+            onPress();
+          }
+        });
+        container.addChild(button);
+        return button;
+      }
+
+      function drawControls(container, margin, height) {
+        const y = 78;
+        const buttonHeight = 36;
+        const stepWidth = 32;
+        const minusX = margin + 38;
+        const plusX = minusX + 112;
+        const startWidth = Math.min(112, Math.max(88, gardenBounds.width * 0.28));
+        const startX = gardenBounds.x + gardenBounds.width - startWidth;
+
+        addText(container, "時間", margin, y + 10, {
+          fontFamily: "sans-serif",
+          fontSize: 12,
+          fill: palette.secondaryInk
+        });
+
+        addButton(container, minusX, y, stepWidth, buttonHeight, "−", () => {
+          if (durationMinutes > minimumDurationMinutes) {
+            durationMinutes -= 1;
+            startNotice = "";
+            drawGarden();
+          }
+        }, {
+          disabled: durationMinutes <= minimumDurationMinutes
+        });
+
+        const durationLabel = addText(container, `${durationMinutes}分`, minusX + 72, y + 9, {
+          fontFamily: "sans-serif",
+          fontSize: 16,
+          fontWeight: "500",
+          fill: palette.ink
+        });
+        durationLabel.anchor.set(0.5, 0);
+
+        addButton(container, plusX, y, stepWidth, buttonHeight, "+", () => {
+          if (durationMinutes < maximumDurationMinutes) {
+            durationMinutes += 1;
+            startNotice = "";
+            drawGarden();
+          }
+        }, {
+          disabled: durationMinutes >= maximumDurationMinutes
+        });
+
+        addButton(container, startX, y, startWidth, buttonHeight, "開始", () => {
+          startNotice = axisPosition
+            ? "時間計測は後続の実装で有効になります"
+            : "先に砂地をタップして回転軸を配置してください";
+          drawGarden();
+        }, {
+          fill: 0x77776d,
+          border: 0x77776d,
+          color: palette.background,
+          fontSize: 14,
+          fontWeight: "600"
+        });
+
+        if (startNotice) {
+          addText(container, startNotice, margin, height - 28, {
+            fontFamily: "sans-serif",
+            fontSize: 11,
+            fill: palette.secondaryInk
+          });
+        }
+      }
+
       function drawGarden() {
         app.renderer.resize(window.innerWidth, window.innerHeight);
         app.stage.removeChildren();
@@ -81,7 +189,7 @@
         const width = app.renderer.screen.width;
         const height = app.renderer.screen.height;
         const margin = Math.min(52, Math.max(20, width * 0.055));
-        const top = Math.min(132, Math.max(104, height * 0.19));
+        const top = Math.min(158, Math.max(136, height * 0.2));
         const bottom = height - 46;
 
         gardenBounds = {
@@ -103,6 +211,8 @@
           fontSize: Math.min(13, Math.max(11, width * 0.031)),
           fill: palette.secondaryInk
         });
+
+        drawControls(app.stage, margin, height);
 
         const garden = new PIXI.Graphics();
         garden.beginFill(palette.sand);
@@ -140,15 +250,15 @@
         };
         const grainCount = Math.min(
           520,
-          Math.max(220, Math.round((seedWidth * seedHeight) / 1100))
+          Math.max(190, Math.round((seedWidth * seedHeight) / 1700))
         );
 
         for (let i = 0; i < grainCount; i += 1) {
           const x = gardenBounds.x + 12 + nextGrainValue() * seedWidth;
           const y = gardenBounds.y + 12 + nextGrainValue() * seedHeight;
-          const radius = 0.65 + nextGrainValue() * 0.85;
+          const radius = 0.55 + nextGrainValue() * 0.7;
           const color = palette.grain[Math.floor(nextGrainValue() * palette.grain.length)];
-          garden.beginFill(color, 0.2 + nextGrainValue() * 0.22);
+          garden.beginFill(color, 0.16 + nextGrainValue() * 0.17);
           garden.drawCircle(x, y, radius);
           garden.endFill();
         }
@@ -189,6 +299,7 @@
               x: (point.x - gardenBounds.x) / gardenBounds.width,
               y: (point.y - gardenBounds.y) / gardenBounds.height
             };
+            startNotice = "";
             drawGarden();
           }
         });
@@ -202,8 +313,19 @@
       }
 
       function drawAxis(position) {
-        const stickLength = Math.min(136, Math.max(76, gardenBounds.height * 0.28));
-        const stickTop = Math.max(gardenBounds.y + 2, position.y - stickLength);
+        const maxStickLength = Math.min(
+          320,
+          gardenBounds.height * 0.48,
+          Math.max(18, position.y - gardenBounds.y + 18)
+        );
+        const durationRatio =
+          (durationMinutes - minimumDurationMinutes) /
+          (maximumDurationMinutes - minimumDurationMinutes);
+        const minimumStickLength = maxStickLength * 0.18;
+        const stickLength =
+          minimumStickLength +
+          (maxStickLength - minimumStickLength) * Math.sqrt(durationRatio);
+        const stickTop = position.y - stickLength;
         const stick = new PIXI.Graphics();
 
         stick.lineStyle(5, palette.rodHighlight, 0.35);
