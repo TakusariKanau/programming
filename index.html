@@ -71,11 +71,35 @@
       let axisPosition = null;
       let startNotice = "";
       let timerState = null;
+      const timers = [];
       let axisGraphic = null;
       let timerStatusLabel = null;
 
       function isTimerRunning() {
         return timerState !== null && !timerState.completed;
+      }
+
+      function getCanvasPosition(position) {
+        return {
+          x: gardenBounds.x + position.x * gardenBounds.width,
+          y: gardenBounds.y + position.y * gardenBounds.height
+        };
+      }
+
+      function getAxisLength(position, minutes) {
+        const maxStickLength = Math.min(
+          320,
+          gardenBounds.height * 0.48,
+          Math.max(18, position.y - gardenBounds.y + 18)
+        );
+        const durationRatio =
+          (minutes - minimumDurationMinutes) /
+          (maximumDurationMinutes - minimumDurationMinutes);
+        const minimumStickLength = maxStickLength * 0.18;
+        return (
+          minimumStickLength +
+          (maxStickLength - minimumStickLength) * Math.sqrt(durationRatio)
+        );
       }
 
       function startTimer() {
@@ -89,12 +113,16 @@
         }
 
         timerState = {
+          axisPosition: { ...axisPosition },
+          durationMinutes,
           startedAt: new Date().getTime(),
           durationMs: durationMinutes * 60 * 1000,
           elapsedMs: 0,
           progress: 0,
           completed: false
         };
+        timers.push(timerState);
+        axisPosition = null;
         startNotice = "";
         drawGarden();
       }
@@ -122,12 +150,16 @@
       }
 
       function renderTimerFrame() {
-        if (axisPosition && axisGraphic) {
-          const position = {
-            x: gardenBounds.x + axisPosition.x * gardenBounds.width,
-            y: gardenBounds.y + axisPosition.y * gardenBounds.height
-          };
-          drawAxis(position, timerState?.progress ?? 0);
+        if (isTimerRunning()) {
+          drawSandPattern(timerState);
+          const position = getCanvasPosition(timerState.axisPosition);
+          const stickLength = getAxisLength(position, timerState.durationMinutes);
+          drawAxis(position, stickLength, timerState.progress);
+        } else if (axisPosition) {
+          const position = getCanvasPosition(axisPosition);
+          drawAxis(position, getAxisLength(position, durationMinutes), 0);
+        } else if (axisGraphic) {
+          axisGraphic.clear();
         }
 
         if (timerStatusLabel) {
@@ -143,6 +175,35 @@
           } else {
             timerStatusLabel.text = startNotice;
           }
+        }
+      }
+
+      function drawSandPattern(timer) {
+        if (!timer.patternGraphic || timer.progress <= 0) {
+          return;
+        }
+
+        const position = getCanvasPosition(timer.axisPosition);
+        const radius = getAxisLength(position, timer.durationMinutes);
+        const startAngle = -Math.PI / 2;
+        const endAngle = startAngle + timer.progress * Math.PI * 2;
+        const ringCount = 8;
+
+        timer.patternGraphic.clear();
+        for (let i = 0; i < ringCount; i += 1) {
+          const ringRadius = radius * (0.28 + (i / (ringCount - 1)) * 0.66);
+          timer.patternGraphic.lineStyle(
+            i % 2 === 0 ? 1.2 : 0.8,
+            i % 2 === 0 ? palette.sandEdge : palette.sandInset,
+            i % 2 === 0 ? 0.72 : 0.9
+          );
+          timer.patternGraphic.arc(
+            position.x,
+            position.y,
+            ringRadius,
+            startAngle,
+            endAngle
+          );
         }
       }
 
@@ -268,7 +329,6 @@
         } else {
           timerStatusLabel = null;
         }
-        renderTimerFrame();
       }
 
       function drawGarden() {
@@ -366,6 +426,20 @@
         }
 
         app.stage.addChild(garden);
+        const gardenMask = new PIXI.Graphics();
+        gardenMask.beginFill(0xffffff);
+        gardenMask.drawRoundedRect(
+          gardenBounds.x,
+          gardenBounds.y,
+          gardenBounds.width,
+          gardenBounds.height,
+          12
+        );
+        gardenMask.endFill();
+        app.stage.addChild(gardenMask);
+        const gardenArtwork = new PIXI.Container();
+        gardenArtwork.mask = gardenMask;
+        app.stage.addChild(gardenArtwork);
 
         const hitArea = new PIXI.Rectangle(
           gardenBounds.x,
@@ -398,39 +472,23 @@
           }
         });
 
-        if (axisPosition) {
-          drawAxis(
-            {
-              x: gardenBounds.x + axisPosition.x * gardenBounds.width,
-              y: gardenBounds.y + axisPosition.y * gardenBounds.height
-            },
-            timerState?.progress ?? 0
-          );
+        for (const timer of timers) {
+          timer.patternGraphic = new PIXI.Graphics();
+          gardenArtwork.addChild(timer.patternGraphic);
+          drawSandPattern(timer);
         }
+
+        axisGraphic = new PIXI.Graphics();
+        gardenArtwork.addChild(axisGraphic);
+        renderTimerFrame();
       }
 
-      function drawAxis(position, progress = 0) {
-        const maxStickLength = Math.min(
-          320,
-          gardenBounds.height * 0.48,
-          Math.max(18, position.y - gardenBounds.y + 18)
-        );
-        const durationRatio =
-          (durationMinutes - minimumDurationMinutes) /
-          (maximumDurationMinutes - minimumDurationMinutes);
-        const minimumStickLength = maxStickLength * 0.18;
-        const stickLength =
-          minimumStickLength +
-          (maxStickLength - minimumStickLength) * Math.sqrt(durationRatio);
+      function drawAxis(position, stickLength, progress = 0) {
         const angle = progress * Math.PI * 2;
         const stickEnd = {
           x: position.x + Math.sin(angle) * stickLength,
           y: position.y - Math.cos(angle) * stickLength
         };
-        if (!axisGraphic) {
-          axisGraphic = new PIXI.Graphics();
-          app.stage.addChild(axisGraphic);
-        }
         const stick = axisGraphic;
         stick.clear();
 
@@ -449,8 +507,6 @@
         stick.beginFill(palette.pivot);
         stick.drawCircle(position.x, position.y, 2.4);
         stick.endFill();
-
-        app.stage.addChild(stick);
       }
 
       app.ticker.add(updateTimer);
