@@ -131,20 +131,37 @@
 
 | 技術 | 用途 |
 | --- | --- |
-| HTML | 画面構造の定義 |
-| CSS | UIのスタイリング |
-| JavaScript | タイマー制御・操作処理 |
+| HTML | アプリ入口と画面構造の定義 |
+| CSS | `css/style.css`でUIをスタイリング |
+| JavaScript | `js/`内のES modulesでタイマー制御・描画・操作処理 |
 | PixiJS | 庭園・砂紋・アニメーションの描画 |
 | localStorage | データの永続化 |
 
 ## 7. ファイル構成
 
-アプリケーションは単一のHTMLファイルで構成する。
+アプリケーションはHTMLを入口とし、CSSとJavaScriptモジュールを分けて構成する。ビルドツールは使わず、Live Serverで動作させる。
 
-- ファイル名：`index.html`
-- HTML、CSS、JavaScriptをすべてindex.html内に記述する。
-- PixiJSはCDNから読み込む。
-- 仕様書は`SPEC.md`として別途管理する。
+```text
+programming/
+├── index.html
+├── css/
+│   └── style.css
+├── js/
+│   ├── main.js
+│   ├── config.js
+│   ├── timer.js
+│   ├── garden.js
+│   ├── ui.js
+│   └── storage.js
+├── README.md
+├── AGENTS.md
+├── SPEC.md
+└── .gitignore
+```
+
+- `index.html`からPixiJSをCDNで読み込み、その後`js/main.js`を`type="module"`で読み込む。
+- CSS、タイマー、庭園、UI、保存処理はそれぞれ対応するファイルに記述する。
+- `AGENTS.md`と`SPEC.md`は仕様・開発ルールとして別途管理する。
 
 ## 8. 未確定事項
 
