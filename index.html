@@ -45,6 +45,11 @@
         sandEdge: 0xc6bda9,
         sandInset: 0xe3dccd,
         grain: [0xc5bba7, 0xe4ddce, 0xbfb49f],
+        flowLine: 0xb8b09f,
+        stoneShadow: 0xaaa18f,
+        stone: 0x85877d,
+        stoneLight: 0xb3b1a4,
+        stoneDark: 0x686b63,
         rod: 0x55584f,
         rodHighlight: 0x8e876f,
         pivot: 0x5b5b50,
@@ -53,6 +58,7 @@
 
       const minimumDurationMinutes = 1;
       const maximumDurationMinutes = 240;
+      const storageKey = "kare-sansui-garden-v1";
       let durationMinutes = 25;
 
       const app = new PIXI.Application({
@@ -74,9 +80,168 @@
       const timers = [];
       let axisGraphic = null;
       let timerStatusLabel = null;
+      let patternTexture = null;
+      let patternOperationLayer = null;
+      let patternEraseGraphic = null;
+      let patternRakeGraphic = null;
 
       function isTimerRunning() {
         return timerState !== null && !timerState.completed;
+      }
+
+      function isValidDuration(minutes) {
+        return (
+          Number.isInteger(minutes) &&
+          minutes >= minimumDurationMinutes &&
+          minutes <= maximumDurationMinutes
+        );
+      }
+
+      function isValidAxisPosition(position) {
+        return (
+          position !== null &&
+          typeof position === "object" &&
+          Number.isFinite(position.x) &&
+          Number.isFinite(position.y) &&
+          position.x >= 0 &&
+          position.x <= 1 &&
+          position.y >= 0 &&
+          position.y <= 1
+        );
+      }
+
+      function saveGarden() {
+        const now = new Date().getTime();
+        const data = {
+          version: 1,
+          durationMinutes,
+          axisPosition: axisPosition ? { ...axisPosition } : null,
+          timers: timers.map((timer) => {
+            const elapsedMs = timer === timerState && isTimerRunning()
+              ? Math.min(
+                timer.durationMs,
+                Math.max(timer.elapsedMs, Math.max(0, now - timer.startedAt))
+              )
+              : timer.elapsedMs;
+            const completed = timer.completed || elapsedMs >= timer.durationMs;
+
+            return {
+              axisPosition: { ...timer.axisPosition },
+              radius: timer.radius,
+              radiusReferenceHeight: timer.radiusReferenceHeight,
+              durationMinutes: timer.durationMinutes,
+              durationMs: timer.durationMs,
+              startedAt: timer.startedAt,
+              createdAt: timer.createdAt,
+              elapsedMs: completed ? timer.durationMs : elapsedMs,
+              progress: completed ? 1 : elapsedMs / timer.durationMs,
+              completed,
+              completedAt: completed
+                ? timer.completedAt ?? timer.startedAt + timer.durationMs
+                : null
+            };
+          })
+        };
+
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(data));
+        } catch (error) {
+          console.error("庭園データを保存できませんでした。", error);
+        }
+      }
+
+      function loadGarden() {
+        let serialized;
+        try {
+          serialized = localStorage.getItem(storageKey);
+        } catch (error) {
+          console.error("庭園データを読み込めませんでした。", error);
+          return;
+        }
+        if (serialized === null) {
+          return;
+        }
+
+        let data;
+        try {
+          data = JSON.parse(serialized);
+        } catch (error) {
+          console.warn("保存された庭園データが破損しているため、初期状態で起動します。", error);
+          return;
+        }
+        if (!data || data.version !== 1 || !Array.isArray(data.timers)) {
+          console.warn("保存された庭園データの形式が不正なため、初期状態で起動します。");
+          return;
+        }
+
+        durationMinutes = isValidDuration(data.durationMinutes) ? data.durationMinutes : 25;
+        axisPosition = isValidAxisPosition(data.axisPosition)
+          ? { x: data.axisPosition.x, y: data.axisPosition.y }
+          : null;
+
+        const now = new Date().getTime();
+        for (const savedTimer of data.timers) {
+          const validTimer =
+            savedTimer &&
+            isValidAxisPosition(savedTimer.axisPosition) &&
+            isValidDuration(savedTimer.durationMinutes) &&
+            Number.isFinite(savedTimer.radius) &&
+            savedTimer.radius > 0 &&
+            savedTimer.radius <= 10000 &&
+            Number.isFinite(savedTimer.radiusReferenceHeight) &&
+            savedTimer.radiusReferenceHeight > 0 &&
+            savedTimer.radiusReferenceHeight <= 10000 &&
+            Number.isFinite(savedTimer.startedAt) &&
+            savedTimer.startedAt > 0 &&
+            Number.isFinite(savedTimer.elapsedMs) &&
+            savedTimer.elapsedMs >= 0 &&
+            typeof savedTimer.completed === "boolean";
+          if (!validTimer) {
+            console.warn("不正な砂紋データを読み飛ばしました。");
+            continue;
+          }
+
+          const durationMs = savedTimer.durationMinutes * 60 * 1000;
+          const elapsedMs = savedTimer.completed
+            ? durationMs
+            : Math.min(
+              durationMs,
+              Math.max(savedTimer.elapsedMs, Math.max(0, now - savedTimer.startedAt))
+            );
+          const completed = savedTimer.completed || elapsedMs >= durationMs;
+          const timer = {
+            axisPosition: {
+              x: savedTimer.axisPosition.x,
+              y: savedTimer.axisPosition.y
+            },
+            radius: savedTimer.radius,
+            radiusReferenceHeight: savedTimer.radiusReferenceHeight,
+            durationMinutes: savedTimer.durationMinutes,
+            startedAt: savedTimer.startedAt,
+            createdAt: Number.isFinite(savedTimer.createdAt)
+              ? savedTimer.createdAt
+              : savedTimer.startedAt,
+            durationMs,
+            elapsedMs: completed ? durationMs : elapsedMs,
+            progress: completed ? 1 : elapsedMs / durationMs,
+            completed,
+            completedAt: completed
+              ? Number.isFinite(savedTimer.completedAt)
+                ? savedTimer.completedAt
+                : savedTimer.startedAt + durationMs
+              : null,
+            lastSavedSecond: Math.floor(elapsedMs / 1000)
+          };
+          timers.push(timer);
+        }
+
+        timerState = [...timers].reverse().find((timer) => !timer.completed)
+          ?? timers[timers.length - 1]
+          ?? null;
+        if (isTimerRunning()) {
+          axisPosition = null;
+        }
+        saveGarden();
       }
 
       function getCanvasPosition(position) {
@@ -102,6 +267,221 @@
         );
       }
 
+      function getTimerRadius(timer) {
+        return timer.radius * gardenBounds.height / timer.radiusReferenceHeight;
+      }
+
+      function getStoneDefinitions() {
+        const scale = Math.min(gardenBounds.width, gardenBounds.height);
+        return [
+          {
+            x: gardenBounds.x + gardenBounds.width * 0.32,
+            y: gardenBounds.y + gardenBounds.height * 0.39,
+            radiusX: scale * 0.055,
+            radiusY: scale * 0.037,
+            color: 0x888a80
+          },
+          {
+            x: gardenBounds.x + gardenBounds.width * 0.7,
+            y: gardenBounds.y + gardenBounds.height * 0.61,
+            radiusX: scale * 0.072,
+            radiusY: scale * 0.046,
+            color: 0x777a72
+          }
+        ];
+      }
+
+      function drawInitialRakeLines(graphics, stones) {
+        const lineCount = Math.max(8, Math.floor((gardenBounds.height - 32) / 16));
+        const lineSpacing = (gardenBounds.height - 32) / (lineCount - 1);
+        const startX = gardenBounds.x + 12;
+        const endX = gardenBounds.x + gardenBounds.width - 12;
+        const sampleCount = 96;
+
+        graphics.lineStyle(1, palette.flowLine, 0.62);
+        for (let lane = 0; lane < lineCount; lane += 1) {
+          const baseY = gardenBounds.y + 16 + lane * lineSpacing;
+          for (let sample = 0; sample <= sampleCount; sample += 1) {
+            const progress = sample / sampleCount;
+            const x = startX + (endX - startX) * progress;
+            let y =
+              baseY +
+              Math.sin(progress * Math.PI * 3.2 + lane * 0.36) * 2.4 +
+              Math.sin(progress * Math.PI * 1.15 - lane * 0.19) * 1.3;
+
+            for (const stone of stones) {
+              const horizontalDistance = (x - stone.x) / (stone.radiusX * 2.5);
+              const verticalDistance = (baseY - stone.y) / (stone.radiusY * 3);
+              const influence = Math.exp(
+                -(horizontalDistance ** 2) * 1.4 - (verticalDistance ** 2) * 0.8
+              );
+              const direction = baseY < stone.y ? -1 : 1;
+              y += direction * (stone.radiusY + 5) * influence;
+            }
+
+            y = Math.max(
+              gardenBounds.y + 9,
+              Math.min(gardenBounds.y + gardenBounds.height - 9, y)
+            );
+            if (sample === 0) {
+              graphics.moveTo(x, y);
+            } else {
+              graphics.lineTo(x, y);
+            }
+          }
+        }
+      }
+
+      function traceStoneShape(graphics, stone, offsetX = 0, offsetY = 0) {
+        const x = stone.x + offsetX;
+        const y = stone.y + offsetY;
+        const rx = stone.radiusX;
+        const ry = stone.radiusY;
+        graphics.moveTo(x - rx * 0.9, y + ry * 0.08);
+        graphics.bezierCurveTo(
+          x - rx * 1.02, y - ry * 0.48,
+          x - rx * 0.35, y - ry * 1.02,
+          x + rx * 0.12, y - ry * 0.82
+        );
+        graphics.bezierCurveTo(
+          x + rx * 0.76, y - ry * 0.96,
+          x + rx * 1.05, y - ry * 0.28,
+          x + rx * 0.84, y + ry * 0.34
+        );
+        graphics.bezierCurveTo(
+          x + rx * 0.54, y + ry * 0.92,
+          x - rx * 0.18, y + ry * 0.86,
+          x - rx * 0.68, y + ry * 0.56
+        );
+        graphics.bezierCurveTo(
+          x - rx * 0.94, y + ry * 0.42,
+          x - rx * 1.02, y + ry * 0.24,
+          x - rx * 0.9, y + ry * 0.08
+        );
+        graphics.closePath();
+      }
+
+      function drawStones(container, stones) {
+        const graphics = new PIXI.Graphics();
+        for (const stone of stones) {
+          graphics.beginFill(palette.stoneShadow, 0.32);
+          graphics.drawEllipse(
+            stone.x + 2,
+            stone.y + 3,
+            stone.radiusX * 1.02,
+            stone.radiusY * 0.92
+          );
+          graphics.endFill();
+
+          graphics.lineStyle(1.2, palette.stoneDark, 0.72);
+          graphics.beginFill(stone.color, 1);
+          traceStoneShape(graphics, stone);
+          graphics.endFill();
+
+          graphics.lineStyle(1.5, palette.stoneLight, 0.6);
+          graphics.moveTo(stone.x - stone.radiusX * 0.5, stone.y - stone.radiusY * 0.2);
+          graphics.bezierCurveTo(
+            stone.x - stone.radiusX * 0.24,
+            stone.y - stone.radiusY * 0.72,
+            stone.x + stone.radiusX * 0.27,
+            stone.y - stone.radiusY * 0.7,
+            stone.x + stone.radiusX * 0.58,
+            stone.y - stone.radiusY * 0.43
+          );
+        }
+        container.addChild(graphics);
+      }
+
+      function drawPatternSector(graphics, position, radius, startAngle, endAngle) {
+        graphics.clear();
+        graphics.beginFill(0xffffff, 1);
+        graphics.moveTo(position.x, position.y);
+        graphics.lineTo(
+          position.x + Math.cos(startAngle) * radius,
+          position.y + Math.sin(startAngle) * radius
+        );
+        graphics.arc(position.x, position.y, radius, startAngle, endAngle);
+        graphics.lineTo(position.x, position.y);
+        graphics.closePath();
+        graphics.endFill();
+      }
+
+      function drawPatternRings(graphics, position, radius, startAngle, endAngle) {
+        graphics.clear();
+        const ringCount = 8;
+        for (let i = 0; i < ringCount; i += 1) {
+          const ringRadius = radius * (0.28 + (i / (ringCount - 1)) * 0.66);
+          graphics.lineStyle(
+            i % 2 === 0 ? 1.2 : 0.8,
+            i % 2 === 0 ? palette.sandEdge : palette.sandInset,
+            i % 2 === 0 ? 0.78 : 0.9
+          );
+          graphics.moveTo(
+            position.x + Math.cos(startAngle) * ringRadius,
+            position.y + Math.sin(startAngle) * ringRadius
+          );
+          graphics.arc(
+            position.x,
+            position.y,
+            ringRadius,
+            startAngle,
+            endAngle
+          );
+        }
+      }
+
+      function renderPatternOperation(timer, fromProgress, toProgress) {
+        if (
+          !patternTexture ||
+          !patternOperationLayer ||
+          toProgress <= fromProgress
+        ) {
+          return;
+        }
+
+        const startAngle = -Math.PI / 2 + fromProgress * Math.PI * 2;
+        const endAngle = -Math.PI / 2 + toProgress * Math.PI * 2;
+        const position = getCanvasPosition(timer.axisPosition);
+        const radius = getTimerRadius(timer);
+
+        drawPatternSector(patternEraseGraphic, position, radius, startAngle, endAngle);
+        drawPatternRings(patternRakeGraphic, position, radius, startAngle, endAngle);
+        app.renderer.render(patternOperationLayer, {
+          renderTexture: patternTexture,
+          clear: false
+        });
+      }
+
+      function rebuildPatternTexture(gardenArtwork, stones) {
+        patternTexture = PIXI.RenderTexture.create({
+          width: app.renderer.screen.width,
+          height: app.renderer.screen.height,
+          resolution: app.renderer.resolution
+        });
+        const patternSprite = new PIXI.Sprite(patternTexture);
+        gardenArtwork.addChild(patternSprite);
+
+        patternOperationLayer = new PIXI.Container();
+        patternEraseGraphic = new PIXI.Graphics();
+        patternEraseGraphic.blendMode = PIXI.BLEND_MODES.ERASE;
+        patternRakeGraphic = new PIXI.Graphics();
+        patternOperationLayer.addChild(patternEraseGraphic, patternRakeGraphic);
+
+        const initialRake = new PIXI.Graphics();
+        drawInitialRakeLines(initialRake, stones);
+        app.renderer.render(initialRake, {
+          renderTexture: patternTexture,
+          clear: true
+        });
+        initialRake.destroy();
+
+        for (const timer of timers) {
+          timer.renderedProgress = 0;
+          renderPatternOperation(timer, 0, timer.progress);
+          timer.renderedProgress = timer.progress;
+        }
+      }
+
       function startTimer() {
         if (isTimerRunning()) {
           return;
@@ -112,19 +492,27 @@
           return;
         }
 
+        const startedAt = new Date().getTime();
+        const position = getCanvasPosition(axisPosition);
         timerState = {
           axisPosition: { ...axisPosition },
+          radius: getAxisLength(position, durationMinutes),
+          radiusReferenceHeight: gardenBounds.height,
           durationMinutes,
-          startedAt: new Date().getTime(),
+          startedAt,
+          createdAt: startedAt,
           durationMs: durationMinutes * 60 * 1000,
           elapsedMs: 0,
           progress: 0,
-          completed: false
+          completed: false,
+          completedAt: null,
+          lastSavedSecond: -1
         };
         timers.push(timerState);
         axisPosition = null;
         startNotice = "";
         drawGarden();
+        saveGarden();
       }
 
       function updateTimer() {
@@ -139,21 +527,31 @@
         );
         timerState.elapsedMs = Math.min(elapsedMs, timerState.durationMs);
         timerState.progress = timerState.elapsedMs / timerState.durationMs;
+        const fromProgress = timerState.renderedProgress ?? 0;
+        renderPatternOperation(timerState, fromProgress, timerState.progress);
+        timerState.renderedProgress = timerState.progress;
 
         if (timerState.elapsedMs >= timerState.durationMs) {
           timerState.completed = true;
+          timerState.completedAt = now;
+          timerState.lastSavedSecond = Math.floor(timerState.elapsedMs / 1000);
           drawGarden();
+          saveGarden();
           return;
         }
 
+        const elapsedSecond = Math.floor(timerState.elapsedMs / 1000);
+        if (elapsedSecond !== timerState.lastSavedSecond) {
+          timerState.lastSavedSecond = elapsedSecond;
+          saveGarden();
+        }
         renderTimerFrame();
       }
 
       function renderTimerFrame() {
         if (isTimerRunning()) {
-          drawSandPattern(timerState);
           const position = getCanvasPosition(timerState.axisPosition);
-          const stickLength = getAxisLength(position, timerState.durationMinutes);
+          const stickLength = getTimerRadius(timerState);
           drawAxis(position, stickLength, timerState.progress);
         } else if (axisPosition) {
           const position = getCanvasPosition(axisPosition);
@@ -175,35 +573,6 @@
           } else {
             timerStatusLabel.text = startNotice;
           }
-        }
-      }
-
-      function drawSandPattern(timer) {
-        if (!timer.patternGraphic || timer.progress <= 0) {
-          return;
-        }
-
-        const position = getCanvasPosition(timer.axisPosition);
-        const radius = getAxisLength(position, timer.durationMinutes);
-        const startAngle = -Math.PI / 2;
-        const endAngle = startAngle + timer.progress * Math.PI * 2;
-        const ringCount = 8;
-
-        timer.patternGraphic.clear();
-        for (let i = 0; i < ringCount; i += 1) {
-          const ringRadius = radius * (0.28 + (i / (ringCount - 1)) * 0.66);
-          timer.patternGraphic.lineStyle(
-            i % 2 === 0 ? 1.2 : 0.8,
-            i % 2 === 0 ? palette.sandEdge : palette.sandInset,
-            i % 2 === 0 ? 0.72 : 0.9
-          );
-          timer.patternGraphic.arc(
-            position.x,
-            position.y,
-            ringRadius,
-            startAngle,
-            endAngle
-          );
         }
       }
 
@@ -273,6 +642,7 @@
             durationMinutes -= 1;
             startNotice = "";
             drawGarden();
+            saveGarden();
           }
         }, {
           disabled: isTimerRunning() || durationMinutes <= minimumDurationMinutes
@@ -291,6 +661,7 @@
             durationMinutes += 1;
             startNotice = "";
             drawGarden();
+            saveGarden();
           }
         }, {
           disabled: isTimerRunning() || durationMinutes >= maximumDurationMinutes
@@ -334,6 +705,14 @@
       function drawGarden() {
         app.renderer.resize(window.innerWidth, window.innerHeight);
         app.stage.removeChildren();
+        if (patternTexture) {
+          patternTexture.destroy(true);
+          patternTexture = null;
+        }
+        if (patternOperationLayer) {
+          patternOperationLayer.destroy({ children: true });
+          patternOperationLayer = null;
+        }
         axisGraphic = null;
         timerStatusLabel = null;
 
@@ -436,9 +815,11 @@
           12
         );
         gardenMask.endFill();
+        gardenMask.eventMode = "none";
         app.stage.addChild(gardenMask);
         const gardenArtwork = new PIXI.Container();
         gardenArtwork.mask = gardenMask;
+        gardenArtwork.eventMode = "none";
         app.stage.addChild(gardenArtwork);
 
         const hitArea = new PIXI.Rectangle(
@@ -469,14 +850,13 @@
             };
             startNotice = "";
             drawGarden();
+            saveGarden();
           }
         });
 
-        for (const timer of timers) {
-          timer.patternGraphic = new PIXI.Graphics();
-          gardenArtwork.addChild(timer.patternGraphic);
-          drawSandPattern(timer);
-        }
+        const stones = getStoneDefinitions();
+        rebuildPatternTexture(gardenArtwork, stones);
+        drawStones(gardenArtwork, stones);
 
         axisGraphic = new PIXI.Graphics();
         gardenArtwork.addChild(axisGraphic);
@@ -510,8 +890,16 @@
       }
 
       app.ticker.add(updateTimer);
-      document.addEventListener("visibilitychange", updateTimer);
+      document.addEventListener("visibilitychange", () => {
+        updateTimer();
+        saveGarden();
+      });
+      window.addEventListener("beforeunload", () => {
+        updateTimer();
+        saveGarden();
+      });
       window.addEventListener("resize", drawGarden);
+      loadGarden();
       drawGarden();
     </script>
   </body>
