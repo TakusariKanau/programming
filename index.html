@@ -70,6 +70,81 @@
       let gardenBounds;
       let axisPosition = null;
       let startNotice = "";
+      let timerState = null;
+      let axisGraphic = null;
+      let timerStatusLabel = null;
+
+      function isTimerRunning() {
+        return timerState !== null && !timerState.completed;
+      }
+
+      function startTimer() {
+        if (isTimerRunning()) {
+          return;
+        }
+        if (!axisPosition) {
+          startNotice = "先に砂地をタップして回転軸を配置してください";
+          drawGarden();
+          return;
+        }
+
+        timerState = {
+          startedAt: new Date().getTime(),
+          durationMs: durationMinutes * 60 * 1000,
+          elapsedMs: 0,
+          progress: 0,
+          completed: false
+        };
+        startNotice = "";
+        drawGarden();
+      }
+
+      function updateTimer() {
+        if (!isTimerRunning()) {
+          return;
+        }
+
+        const now = new Date().getTime();
+        const elapsedMs = Math.max(
+          timerState.elapsedMs,
+          Math.max(0, now - timerState.startedAt)
+        );
+        timerState.elapsedMs = Math.min(elapsedMs, timerState.durationMs);
+        timerState.progress = timerState.elapsedMs / timerState.durationMs;
+
+        if (timerState.elapsedMs >= timerState.durationMs) {
+          timerState.completed = true;
+          drawGarden();
+          return;
+        }
+
+        renderTimerFrame();
+      }
+
+      function renderTimerFrame() {
+        if (axisPosition && axisGraphic) {
+          const position = {
+            x: gardenBounds.x + axisPosition.x * gardenBounds.width,
+            y: gardenBounds.y + axisPosition.y * gardenBounds.height
+          };
+          drawAxis(position, timerState?.progress ?? 0);
+        }
+
+        if (timerStatusLabel) {
+          if (timerState?.completed) {
+            timerStatusLabel.text = "完了";
+          } else if (isTimerRunning()) {
+            const remainingSeconds = Math.ceil(
+              (timerState.durationMs - timerState.elapsedMs) / 1000
+            );
+            const minutes = Math.floor(remainingSeconds / 60);
+            const seconds = String(remainingSeconds % 60).padStart(2, "0");
+            timerStatusLabel.text = `残り ${minutes}:${seconds}`;
+          } else {
+            timerStatusLabel.text = startNotice;
+          }
+        }
+      }
 
       function addText(container, text, x, y, style) {
         const label = new PIXI.Text(text, style);
@@ -139,7 +214,7 @@
             drawGarden();
           }
         }, {
-          disabled: durationMinutes <= minimumDurationMinutes
+          disabled: isTimerRunning() || durationMinutes <= minimumDurationMinutes
         });
 
         const durationLabel = addText(container, `${durationMinutes}分`, minusX + 72, y + 9, {
@@ -157,34 +232,50 @@
             drawGarden();
           }
         }, {
-          disabled: durationMinutes >= maximumDurationMinutes
+          disabled: isTimerRunning() || durationMinutes >= maximumDurationMinutes
         });
 
-        addButton(container, startX, y, startWidth, buttonHeight, "開始", () => {
-          startNotice = axisPosition
-            ? "時間計測は後続の実装で有効になります"
-            : "先に砂地をタップして回転軸を配置してください";
-          drawGarden();
-        }, {
-          fill: 0x77776d,
-          border: 0x77776d,
-          color: palette.background,
-          fontSize: 14,
-          fontWeight: "600"
-        });
+        addButton(
+          container,
+          startX,
+          y,
+          startWidth,
+          buttonHeight,
+          isTimerRunning() ? "計測中" : "開始",
+          startTimer,
+          {
+            fill: 0x77776d,
+            border: 0x77776d,
+            color: palette.background,
+            fontSize: 14,
+            fontWeight: "600",
+            disabled: isTimerRunning()
+          }
+        );
 
-        if (startNotice) {
-          addText(container, startNotice, margin, height - 28, {
-            fontFamily: "sans-serif",
-            fontSize: 11,
-            fill: palette.secondaryInk
-          });
+        if (startNotice || timerState) {
+          timerStatusLabel = addText(
+            container,
+            "",
+            margin,
+            height - 28,
+            {
+              fontFamily: "sans-serif",
+              fontSize: 11,
+              fill: palette.secondaryInk
+            }
+          );
+        } else {
+          timerStatusLabel = null;
         }
+        renderTimerFrame();
       }
 
       function drawGarden() {
         app.renderer.resize(window.innerWidth, window.innerHeight);
         app.stage.removeChildren();
+        axisGraphic = null;
+        timerStatusLabel = null;
 
         const width = app.renderer.screen.width;
         const height = app.renderer.screen.height;
@@ -286,8 +377,11 @@
         app.stage.hitArea = new PIXI.Rectangle(0, 0, width, height);
         garden.eventMode = "static";
         garden.hitArea = hitArea;
-        garden.cursor = "crosshair";
+        garden.cursor = isTimerRunning() ? "default" : "crosshair";
         garden.on("pointerdown", (event) => {
+          if (isTimerRunning()) {
+            return;
+          }
           const point = event.getLocalPosition(app.stage);
           if (
             point.x >= gardenBounds.x &&
@@ -305,14 +399,17 @@
         });
 
         if (axisPosition) {
-          drawAxis({
-            x: gardenBounds.x + axisPosition.x * gardenBounds.width,
-            y: gardenBounds.y + axisPosition.y * gardenBounds.height
-          });
+          drawAxis(
+            {
+              x: gardenBounds.x + axisPosition.x * gardenBounds.width,
+              y: gardenBounds.y + axisPosition.y * gardenBounds.height
+            },
+            timerState?.progress ?? 0
+          );
         }
       }
 
-      function drawAxis(position) {
+      function drawAxis(position, progress = 0) {
         const maxStickLength = Math.min(
           320,
           gardenBounds.height * 0.48,
@@ -325,15 +422,24 @@
         const stickLength =
           minimumStickLength +
           (maxStickLength - minimumStickLength) * Math.sqrt(durationRatio);
-        const stickTop = position.y - stickLength;
-        const stick = new PIXI.Graphics();
+        const angle = progress * Math.PI * 2;
+        const stickEnd = {
+          x: position.x + Math.sin(angle) * stickLength,
+          y: position.y - Math.cos(angle) * stickLength
+        };
+        if (!axisGraphic) {
+          axisGraphic = new PIXI.Graphics();
+          app.stage.addChild(axisGraphic);
+        }
+        const stick = axisGraphic;
+        stick.clear();
 
         stick.lineStyle(5, palette.rodHighlight, 0.35);
         stick.moveTo(position.x + 1.5, position.y + 2);
-        stick.lineTo(position.x + 1.5, stickTop + 2);
+        stick.lineTo(stickEnd.x + 1.5, stickEnd.y + 2);
         stick.lineStyle(3, palette.rod, 0.9);
         stick.moveTo(position.x, position.y);
-        stick.lineTo(position.x, stickTop);
+        stick.lineTo(stickEnd.x, stickEnd.y);
 
         stick.beginFill(palette.pivotHighlight);
         stick.drawCircle(position.x, position.y, 7);
@@ -347,6 +453,8 @@
         app.stage.addChild(stick);
       }
 
+      app.ticker.add(updateTimer);
+      document.addEventListener("visibilitychange", updateTimer);
       window.addEventListener("resize", drawGarden);
       drawGarden();
     </script>
