@@ -1,5 +1,16 @@
-import { TIMER_CONFIG } from "./config.js";
+import {
+  DEFAULT_SUBJECT,
+  SUBJECTS,
+  TIMER_CONFIG
+} from "./config.js";
 import { isTimerRunning } from "./timer.js";
+
+function isValidSubject(subjectId) {
+  return (
+    typeof subjectId === "string" &&
+    Object.prototype.hasOwnProperty.call(SUBJECTS, subjectId)
+  );
+}
 
 function isValidDuration(minutes) {
   return (
@@ -27,6 +38,9 @@ export function saveGarden(state) {
   const data = {
     version: 1,
     durationMinutes: state.durationMinutes,
+    selectedSubject: isValidSubject(state.selectedSubject)
+      ? state.selectedSubject
+      : DEFAULT_SUBJECT,
     axisPosition: state.axisPosition ? { ...state.axisPosition } : null,
     timers: state.timers.map((timer) => {
       const elapsedMs = timer === state.timerState && isTimerRunning(state)
@@ -42,6 +56,9 @@ export function saveGarden(state) {
         radius: timer.radius,
         radiusReferenceHeight: timer.radiusReferenceHeight,
         durationMinutes: timer.durationMinutes,
+        subjectId: isValidSubject(timer.subjectId)
+          ? timer.subjectId
+          : DEFAULT_SUBJECT,
         durationMs: timer.durationMs,
         startedAt: timer.startedAt,
         createdAt: timer.createdAt,
@@ -68,6 +85,7 @@ export function saveGarden(state) {
 export function loadGarden() {
   const state = {
     durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
+    selectedSubject: DEFAULT_SUBJECT,
     axisPosition: null,
     startNotice: "",
     timerState: null,
@@ -100,6 +118,9 @@ export function loadGarden() {
   state.durationMinutes = isValidDuration(data.durationMinutes)
     ? data.durationMinutes
     : TIMER_CONFIG.defaultDurationMinutes;
+  state.selectedSubject = isValidSubject(data.selectedSubject)
+    ? data.selectedSubject
+    : DEFAULT_SUBJECT;
   state.axisPosition = isValidAxisPosition(data.axisPosition)
     ? { x: data.axisPosition.x, y: data.axisPosition.y }
     : null;
@@ -120,13 +141,16 @@ export function loadGarden() {
       savedTimer.startedAt > 0 &&
       Number.isFinite(savedTimer.elapsedMs) &&
       savedTimer.elapsedMs >= 0 &&
+      (savedTimer.durationMs === undefined ||
+        (Number.isFinite(savedTimer.durationMs) && savedTimer.durationMs > 0)) &&
       typeof savedTimer.completed === "boolean";
     if (!validTimer) {
       console.warn("不正な砂紋データを読み飛ばしました。");
       continue;
     }
 
-    const durationMs = savedTimer.durationMinutes * 60 * 1000;
+    const durationMs = savedTimer.durationMs
+      ?? savedTimer.durationMinutes * 60 * 1000;
     const elapsedMs = savedTimer.completed
       ? durationMs
       : Math.min(
@@ -142,6 +166,9 @@ export function loadGarden() {
       radius: savedTimer.radius,
       radiusReferenceHeight: savedTimer.radiusReferenceHeight,
       durationMinutes: savedTimer.durationMinutes,
+      subjectId: isValidSubject(savedTimer.subjectId)
+        ? savedTimer.subjectId
+        : DEFAULT_SUBJECT,
       startedAt: savedTimer.startedAt,
       createdAt: Number.isFinite(savedTimer.createdAt)
         ? savedTimer.createdAt

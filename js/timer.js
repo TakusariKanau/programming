@@ -1,4 +1,4 @@
-import { TIMER_CONFIG } from "./config.js";
+import { DEFAULT_SUBJECT, TIMER_CONFIG } from "./config.js";
 
 export function isTimerRunning(state) {
   return state.timerState !== null && !state.timerState.completed;
@@ -24,7 +24,13 @@ export function getTimerRadius(timer, gardenBounds) {
   return timer.radius * gardenBounds.height / timer.radiusReferenceHeight;
 }
 
-export function createTimer(axisPosition, durationMinutes, gardenBounds, startedAt) {
+export function createTimer(
+  axisPosition,
+  durationMinutes,
+  gardenBounds,
+  startedAt,
+  subjectId = DEFAULT_SUBJECT
+) {
   const position = {
     x: gardenBounds.x + axisPosition.x * gardenBounds.width,
     y: gardenBounds.y + axisPosition.y * gardenBounds.height
@@ -36,9 +42,10 @@ export function createTimer(axisPosition, durationMinutes, gardenBounds, started
     radius,
     radiusReferenceHeight: gardenBounds.height,
     durationMinutes,
+    subjectId,
     startedAt,
     createdAt: startedAt,
-    durationMs: durationMinutes * 60 * 1000,
+    durationMs: durationMinutes * TIMER_CONFIG.durationUnitMs,
     elapsedMs: 0,
     progress: 0,
     completed: false,

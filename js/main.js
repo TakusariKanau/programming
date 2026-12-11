@@ -1,4 +1,4 @@
-import { palette, TIMER_CONFIG } from "./config.js";
+import { palette, SUBJECTS, TIMER_CONFIG } from "./config.js";
 import { GardenRenderer } from "./garden.js";
 import {
   advanceTimer,
@@ -16,7 +16,8 @@ const app = new PIXI.Application({
   width: window.innerWidth,
   height: window.innerHeight,
   backgroundColor: palette.background,
-  antialias: true,
+  antialias: false,
+  roundPixels: true,
   autoDensity: true,
   resolution: Math.min(window.devicePixelRatio || 1, 2)
 });
@@ -44,7 +45,8 @@ function startTimer() {
     state.axisPosition,
     state.durationMinutes,
     garden.gardenBounds,
-    new Date().getTime()
+    new Date().getTime(),
+    state.selectedSubject
   );
   state.timers.push(state.timerState);
   state.axisPosition = null;
@@ -96,6 +98,20 @@ garden = new GardenRenderer(app, state, {
     garden.draw();
     saveGarden(state);
   },
+  onSubjectChange(subjectId) {
+    if (isTimerRunning(state)) {
+      return;
+    }
+    if (!Object.prototype.hasOwnProperty.call(SUBJECTS, subjectId)) {
+      console.error("未知の教科が選択されました。", subjectId);
+      return;
+    }
+
+    state.selectedSubject = subjectId;
+    state.startNotice = "";
+    garden.draw();
+    saveGarden(state);
+  },
   onStart: startTimer
 });
 
@@ -110,3 +126,10 @@ window.addEventListener("beforeunload", () => {
   saveGarden(state);
 });
 window.addEventListener("resize", () => garden.draw());
+
+if (document.fonts) {
+  document.fonts.load('16px "DotGothic16"').then(
+    () => garden.draw(),
+    (error) => console.error("ドット絵フォントを読み込めませんでした。", error)
+  );
+}
