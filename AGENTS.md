@@ -8,8 +8,38 @@
 - ほかの表示ライブラリは使わない。
 - 現在時刻は毎回Dateから取得する。
 - Live Serverで開いて動くこと。
-- アプリ本体はindex.htmlの1ファイルで構成する。
+- アプリの入口はindex.htmlとし、CSSとJavaScriptを専用ファイルに分割する。
+- JavaScriptはES modulesのimport/exportを使い、Viteなどのビルドツールを導入せずLive Serverで動かす。
 - PCとスマートフォンの双方に対応する。
+
+## ファイル構成
+
+```text
+programming/
+├── index.html
+├── css/
+│   └── style.css
+├── js/
+│   ├── main.js
+│   ├── config.js
+│   ├── timer.js
+│   ├── garden.js
+│   ├── ui.js
+│   └── storage.js
+├── README.md
+├── AGENTS.md
+├── SPEC.md
+└── .gitignore
+```
+
+- `index.html`: HTMLの骨組み、CSS・PixiJS・main.jsの読み込み
+- `css/style.css`: 画面とcanvasのスタイル
+- `js/main.js`: アプリの初期化と各モジュールの組み立て
+- `js/config.js`: 配色、タイマー範囲、保存キーなどの設定
+- `js/timer.js`: 時間計測、残り時間、回転角度と半径の計算
+- `js/garden.js`: PixiJSによる石・砂紋・上書き処理の描画
+- `js/ui.js`: PixiJSのボタン、時間設定、ユーザー操作の描画
+- `js/storage.js`: localStorageによる庭園データの保存・復元
 
 ## アプリケーションの仕様
 

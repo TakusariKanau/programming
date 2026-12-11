@@ -1,0 +1,170 @@
+import { TIMER_CONFIG } from "./config.js";
+import { isTimerRunning } from "./timer.js";
+
+function isValidDuration(minutes) {
+  return (
+    Number.isInteger(minutes) &&
+    minutes >= TIMER_CONFIG.minimumDurationMinutes &&
+    minutes <= TIMER_CONFIG.maximumDurationMinutes
+  );
+}
+
+function isValidAxisPosition(position) {
+  return (
+    position !== null &&
+    typeof position === "object" &&
+    Number.isFinite(position.x) &&
+    Number.isFinite(position.y) &&
+    position.x >= 0 &&
+    position.x <= 1 &&
+    position.y >= 0 &&
+    position.y <= 1
+  );
+}
+
+export function saveGarden(state) {
+  const now = new Date().getTime();
+  const data = {
+    version: 1,
+    durationMinutes: state.durationMinutes,
+    axisPosition: state.axisPosition ? { ...state.axisPosition } : null,
+    timers: state.timers.map((timer) => {
+      const elapsedMs = timer === state.timerState && isTimerRunning(state)
+        ? Math.min(
+          timer.durationMs,
+          Math.max(timer.elapsedMs, Math.max(0, now - timer.startedAt))
+        )
+        : timer.elapsedMs;
+      const completed = timer.completed || elapsedMs >= timer.durationMs;
+
+      return {
+        axisPosition: { ...timer.axisPosition },
+        radius: timer.radius,
+        radiusReferenceHeight: timer.radiusReferenceHeight,
+        durationMinutes: timer.durationMinutes,
+        durationMs: timer.durationMs,
+        startedAt: timer.startedAt,
+        createdAt: timer.createdAt,
+        elapsedMs: completed ? timer.durationMs : elapsedMs,
+        progress: completed ? 1 : elapsedMs / timer.durationMs,
+        completed,
+        completedAt: completed
+          ? timer.completedAt ?? timer.startedAt + timer.durationMs
+          : null
+      };
+    })
+  };
+
+  try {
+    globalThis.localStorage.setItem(
+      TIMER_CONFIG.storageKey,
+      JSON.stringify(data)
+    );
+  } catch (error) {
+    console.error("庭園データを保存できませんでした。", error);
+  }
+}
+
+export function loadGarden() {
+  const state = {
+    durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
+    axisPosition: null,
+    startNotice: "",
+    timerState: null,
+    timers: []
+  };
+  let serialized;
+
+  try {
+    serialized = globalThis.localStorage.getItem(TIMER_CONFIG.storageKey);
+  } catch (error) {
+    console.error("庭園データを読み込めませんでした。", error);
+    return state;
+  }
+  if (serialized === null) {
+    return state;
+  }
+
+  let data;
+  try {
+    data = JSON.parse(serialized);
+  } catch (error) {
+    console.warn("保存された庭園データが破損しているため、初期状態で起動します。", error);
+    return state;
+  }
+  if (!data || data.version !== 1 || !Array.isArray(data.timers)) {
+    console.warn("保存された庭園データの形式が不正なため、初期状態で起動します。");
+    return state;
+  }
+
+  state.durationMinutes = isValidDuration(data.durationMinutes)
+    ? data.durationMinutes
+    : TIMER_CONFIG.defaultDurationMinutes;
+  state.axisPosition = isValidAxisPosition(data.axisPosition)
+    ? { x: data.axisPosition.x, y: data.axisPosition.y }
+    : null;
+
+  const now = new Date().getTime();
+  for (const savedTimer of data.timers) {
+    const validTimer =
+      savedTimer &&
+      isValidAxisPosition(savedTimer.axisPosition) &&
+      isValidDuration(savedTimer.durationMinutes) &&
+      Number.isFinite(savedTimer.radius) &&
+      savedTimer.radius > 0 &&
+      savedTimer.radius <= 10000 &&
+      Number.isFinite(savedTimer.radiusReferenceHeight) &&
+      savedTimer.radiusReferenceHeight > 0 &&
+      savedTimer.radiusReferenceHeight <= 10000 &&
+      Number.isFinite(savedTimer.startedAt) &&
+      savedTimer.startedAt > 0 &&
+      Number.isFinite(savedTimer.elapsedMs) &&
+      savedTimer.elapsedMs >= 0 &&
+      typeof savedTimer.completed === "boolean";
+    if (!validTimer) {
+      console.warn("不正な砂紋データを読み飛ばしました。");
+      continue;
+    }
+
+    const durationMs = savedTimer.durationMinutes * 60 * 1000;
+    const elapsedMs = savedTimer.completed
+      ? durationMs
+      : Math.min(
+        durationMs,
+        Math.max(savedTimer.elapsedMs, Math.max(0, now - savedTimer.startedAt))
+      );
+    const completed = savedTimer.completed || elapsedMs >= durationMs;
+    state.timers.push({
+      axisPosition: {
+        x: savedTimer.axisPosition.x,
+        y: savedTimer.axisPosition.y
+      },
+      radius: savedTimer.radius,
+      radiusReferenceHeight: savedTimer.radiusReferenceHeight,
+      durationMinutes: savedTimer.durationMinutes,
+      startedAt: savedTimer.startedAt,
+      createdAt: Number.isFinite(savedTimer.createdAt)
+        ? savedTimer.createdAt
+        : savedTimer.startedAt,
+      durationMs,
+      elapsedMs: completed ? durationMs : elapsedMs,
+      progress: completed ? 1 : elapsedMs / durationMs,
+      completed,
+      completedAt: completed
+        ? Number.isFinite(savedTimer.completedAt)
+          ? savedTimer.completedAt
+          : savedTimer.startedAt + durationMs
+        : null,
+      lastSavedSecond: Math.floor(elapsedMs / 1000)
+    });
+  }
+
+  state.timerState = [...state.timers].reverse().find((timer) => !timer.completed)
+    ?? state.timers[state.timers.length - 1]
+    ?? null;
+  if (isTimerRunning(state)) {
+    state.axisPosition = null;
+  }
+  saveGarden(state);
+  return state;
+}
