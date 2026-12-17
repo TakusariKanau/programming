@@ -1,9 +1,15 @@
 import {
   DEFAULT_SUBJECT,
+  OBJECT_TYPES,
   SUBJECTS,
   TIMER_CONFIG
 } from "./config.js";
-import { isTimerRunning } from "./timer.js";
+import {
+  createLegacyPatternSeed,
+  createPatternParameters,
+  isTimerRunning,
+  isValidPatternParameters
+} from "./timer.js";
 
 function isValidSubject(subjectId) {
   return (
@@ -33,15 +39,54 @@ function isValidAxisPosition(position) {
   );
 }
 
+function isValidDecoration(decoration) {
+  return (
+    decoration &&
+    typeof decoration.id === "string" &&
+    Object.prototype.hasOwnProperty.call(OBJECT_TYPES, decoration.type) &&
+    Number.isFinite(decoration.x) &&
+    Number.isFinite(decoration.y) &&
+    decoration.x >= 0 &&
+    decoration.x <= 1 &&
+    decoration.y >= 0 &&
+    decoration.y <= 1 &&
+    Number.isFinite(decoration.size) &&
+    decoration.size > 0 &&
+    decoration.size <= 4 &&
+    Number.isFinite(decoration.rotation) &&
+    Number.isInteger(decoration.variant)
+  );
+}
+
 export function saveGarden(state) {
   const now = new Date().getTime();
   const data = {
-    version: 1,
+    version: 3,
     durationMinutes: state.durationMinutes,
     selectedSubject: isValidSubject(state.selectedSubject)
       ? state.selectedSubject
       : DEFAULT_SUBJECT,
     axisPosition: state.axisPosition ? { ...state.axisPosition } : null,
+    decorationSelection:
+      Object.prototype.hasOwnProperty.call(
+        OBJECT_TYPES,
+        state.decorationSelection
+      )
+        ? state.decorationSelection
+        : null,
+    selectedDecorationId: state.selectedDecorationId ?? null,
+    decorations: (state.decorations ?? [])
+      .filter(isValidDecoration)
+      .map((decoration) => ({
+        id: decoration.id,
+        day: decoration.day,
+        type: decoration.type,
+        x: decoration.x,
+        y: decoration.y,
+        size: decoration.size,
+        rotation: decoration.rotation,
+        variant: decoration.variant
+      })),
     timers: state.timers.map((timer) => {
       const elapsedMs = timer === state.timerState && isTimerRunning(state)
         ? Math.min(
@@ -54,11 +99,14 @@ export function saveGarden(state) {
       return {
         axisPosition: { ...timer.axisPosition },
         radius: timer.radius,
+        patternScale: timer.patternScale ?? timer.radius,
         radiusReferenceHeight: timer.radiusReferenceHeight,
         durationMinutes: timer.durationMinutes,
         subjectId: isValidSubject(timer.subjectId)
           ? timer.subjectId
           : DEFAULT_SUBJECT,
+        patternSeed: timer.patternSeed,
+        patternParameters: timer.patternParameters,
         durationMs: timer.durationMs,
         startedAt: timer.startedAt,
         createdAt: timer.createdAt,
@@ -89,7 +137,10 @@ export function loadGarden() {
     axisPosition: null,
     startNotice: "",
     timerState: null,
-    timers: []
+    timers: [],
+    decorations: [],
+    decorationSelection: null,
+    selectedDecorationId: null
   };
   let serialized;
 
@@ -110,7 +161,11 @@ export function loadGarden() {
     console.warn("保存された庭園データが破損しているため、初期状態で起動します。", error);
     return state;
   }
-  if (!data || data.version !== 1 || !Array.isArray(data.timers)) {
+  if (
+    !data ||
+    ![1, 2, 3].includes(data.version) ||
+    !Array.isArray(data.timers)
+  ) {
     console.warn("保存された庭園データの形式が不正なため、初期状態で起動します。");
     return state;
   }
@@ -124,6 +179,34 @@ export function loadGarden() {
   state.axisPosition = isValidAxisPosition(data.axisPosition)
     ? { x: data.axisPosition.x, y: data.axisPosition.y }
     : null;
+  state.decorationSelection =
+    Object.prototype.hasOwnProperty.call(
+      OBJECT_TYPES,
+      data.decorationSelection
+    )
+      ? data.decorationSelection
+      : null;
+  if (Array.isArray(data.decorations)) {
+    state.decorations = data.decorations
+      .filter(isValidDecoration)
+      .map((decoration) => ({
+        id: decoration.id,
+        day: decoration.day,
+        type: decoration.type,
+        x: decoration.x,
+        y: decoration.y,
+        size: decoration.size,
+        rotation: decoration.rotation,
+        variant: decoration.variant
+      }));
+  }
+  state.selectedDecorationId =
+    typeof data.selectedDecorationId === "string" &&
+    state.decorations.some(
+      (decoration) => decoration.id === data.selectedDecorationId
+    )
+      ? data.selectedDecorationId
+      : null;
 
   const now = new Date().getTime();
   for (const savedTimer of data.timers) {
@@ -158,17 +241,50 @@ export function loadGarden() {
         Math.max(savedTimer.elapsedMs, Math.max(0, now - savedTimer.startedAt))
       );
     const completed = savedTimer.completed || elapsedMs >= durationMs;
+    const subjectId = isValidSubject(savedTimer.subjectId)
+      ? savedTimer.subjectId
+      : DEFAULT_SUBJECT;
+    const patternScale =
+      Number.isFinite(savedTimer.patternScale) &&
+      savedTimer.patternScale > 0 &&
+      savedTimer.patternScale <= 10000
+        ? savedTimer.patternScale
+        : savedTimer.radius;
+    const legacyTimer = {
+      ...savedTimer,
+      durationMs,
+      subjectId
+    };
+    const patternSeed =
+      Number.isInteger(savedTimer.patternSeed) &&
+      savedTimer.patternSeed >= 0 &&
+      savedTimer.patternSeed <= 0xffffffff
+        ? savedTimer.patternSeed
+        : createLegacyPatternSeed(legacyTimer);
+    const patternParameters = isValidPatternParameters(
+      savedTimer.patternParameters
+    )
+      ? savedTimer.patternParameters
+      : createPatternParameters(
+        patternSeed,
+        patternScale,
+        durationMs,
+        state.timers.reduce((total, timer) => total + timer.elapsedMs, 0),
+        subjectId,
+        state.timers.map((timer) => timer.subjectId)
+      );
     state.timers.push({
       axisPosition: {
         x: savedTimer.axisPosition.x,
         y: savedTimer.axisPosition.y
       },
       radius: savedTimer.radius,
+      patternScale,
       radiusReferenceHeight: savedTimer.radiusReferenceHeight,
       durationMinutes: savedTimer.durationMinutes,
-      subjectId: isValidSubject(savedTimer.subjectId)
-        ? savedTimer.subjectId
-        : DEFAULT_SUBJECT,
+      subjectId,
+      patternSeed,
+      patternParameters,
       startedAt: savedTimer.startedAt,
       createdAt: Number.isFinite(savedTimer.createdAt)
         ? savedTimer.createdAt

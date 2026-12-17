@@ -2,25 +2,244 @@ import {
   palette,
   PIXEL_ART,
   DEFAULT_SUBJECT,
+  PATTERN_CONFIG,
   ROTATION_AXIS_STYLE,
   SAND_LINE_ALPHA,
   SAND_LINE_SPACING,
-  SUBJECTS
+  SAND_LINE_WIDTH,
+  SUBJECTS,
+  OBJECT_TYPES,
+  RAKE_TOOTH_OFFSETS
 } from "./config.js";
 import {
   formatRemainingTime,
-  getAxisLength,
-  getTimerRadius,
+  getPatternScale,
+  getPatternScaleForDuration,
   isTimerRunning
 } from "./timer.js";
-import { addText, drawControls, getControlsLayout } from "./ui.js";
+import {
+  addText,
+  drawControls,
+  drawDecorationToolbar,
+  getControlsLayout
+} from "./ui.js";
 
 const PIXI = globalThis.PIXI;
 const PIXEL_SIZE = PIXEL_ART.pixelSize;
 const LINE_SPACING = Math.max(PIXEL_SIZE, snap(SAND_LINE_SPACING));
+const LINE_WIDTH = Math.max(PIXEL_SIZE, snap(SAND_LINE_WIDTH));
 
 function snap(value) {
   return Math.round(value / PIXEL_SIZE) * PIXEL_SIZE;
+}
+
+function getSmoothNoise(noise, progress, closed) {
+  const scaled = progress * (closed ? noise.length : noise.length - 1);
+  const rawIndex = Math.floor(scaled);
+  const index = closed
+    ? rawIndex % noise.length
+    : Math.min(rawIndex, noise.length - 2);
+  const fraction = scaled - rawIndex;
+  const eased = fraction * fraction * (3 - 2 * fraction);
+  const first = noise[index % noise.length];
+  const second = noise[
+    closed ? (index + 1) % noise.length : Math.min(index + 1, noise.length - 1)
+  ];
+  return first + (second - first) * eased;
+}
+
+function isClosedPattern(type) {
+  return [
+    "distortedCircle",
+    "loop",
+    "star",
+    "flower",
+    "leaf",
+    "geometry"
+  ].includes(type);
+}
+
+function createCenterline(parameters, origin, scale) {
+  const closed = isClosedPattern(parameters.type);
+  const sampleCount = PATTERN_CONFIG.sampleCount;
+  const pointCount = closed ? sampleCount : sampleCount + 1;
+  const cosine = Math.cos(parameters.direction);
+  const sine = Math.sin(parameters.direction);
+  const points = [];
+
+  for (let index = 0; index < pointCount; index += 1) {
+    const progress = index / sampleCount;
+    const angle = progress * Math.PI * 2;
+    const noise = getSmoothNoise(parameters.noise, progress, closed);
+    let x = 0;
+    let y = 0;
+
+    switch (parameters.type) {
+      case "distortedCircle": {
+        const radius =
+          0.36 *
+            parameters.length *
+            (1 +
+              parameters.curvature * Math.cos(angle) +
+              parameters.amplitude * Math.sin(angle * 3 + parameters.phase));
+        x = Math.cos(angle) * radius;
+        y = Math.sin(angle) * radius;
+        break;
+      }
+      case "arc":
+        x = (progress - 0.5) * 0.82 * parameters.length;
+        y =
+          parameters.curvature * x * x +
+          parameters.amplitude *
+            Math.sin(progress * Math.PI * 1.1 + parameters.phase);
+        break;
+      case "flow": {
+        const across = progress - 0.5;
+        x = across * parameters.length * 1.25;
+        y =
+          parameters.curvature * across * across * 0.7 +
+          parameters.amplitude *
+            Math.sin(progress * Math.PI * 1.4 + parameters.phase);
+        break;
+      }
+      case "serpentine":
+        x = (progress - 0.5) * parameters.length;
+        y =
+          parameters.amplitude *
+            Math.sin(progress * Math.PI * 2 * parameters.frequency + parameters.phase);
+        break;
+      case "spiral": {
+        const radius = (0.035 + progress * 0.32) * parameters.length;
+        const spiralAngle =
+          parameters.phase + progress * Math.PI * 2 * parameters.turns;
+        x = Math.cos(spiralAngle) * radius;
+        y = Math.sin(spiralAngle) * radius;
+        break;
+      }
+      case "wave":
+        x = (progress - 0.5) * parameters.length;
+        y =
+          parameters.amplitude *
+            (Math.sin(progress * Math.PI * 2 * parameters.frequency + parameters.phase) * 0.68 +
+              Math.sin(progress * Math.PI * 4 * parameters.frequency + parameters.phase) * 0.22) +
+          noise * 0.08;
+        break;
+      case "loop":
+        x = Math.cos(angle) * 0.38 * parameters.length;
+        y =
+          Math.sin(angle) * 0.24 * parameters.length +
+          noise * 0.025;
+        break;
+      case "star": {
+        const radius =
+          (0.3 + 0.11 * Math.cos(angle * 5)) * parameters.length +
+          noise * 0.015;
+        x = Math.cos(angle) * radius;
+        y = Math.sin(angle) * radius;
+        break;
+      }
+      case "flower": {
+        const radius =
+          (0.23 + 0.1 * Math.cos(angle * parameters.petals)) *
+            parameters.length +
+          noise * 0.012;
+        x = Math.cos(angle) * radius;
+        y = Math.sin(angle) * radius;
+        break;
+      }
+      case "leaf":
+        x =
+          Math.cos(angle) * 0.36 * parameters.length;
+        y =
+          Math.sin(angle) *
+            0.28 *
+            parameters.length *
+            (0.48 + 0.52 * Math.abs(Math.cos(angle))) +
+          noise * 0.008;
+        break;
+      case "geometry": {
+        const radius =
+          (0.31 + 0.055 * Math.cos(angle * 4)) * parameters.length;
+        x = Math.cos(angle) * radius;
+        y = Math.sin(angle) * radius;
+        break;
+      }
+      default:
+        x = (progress - 0.5) * parameters.length;
+        y = noise * 0.08;
+    }
+
+    points.push({
+      x: origin.x + (x * cosine - y * sine) * scale,
+      y: origin.y + (x * sine + y * cosine) * scale
+    });
+  }
+
+  return points;
+}
+
+export function createOffsetPath(points, distance, closed) {
+  return points.map((point, index) => {
+    const previousIndex =
+      index === 0 ? (closed ? points.length - 1 : 0) : index - 1;
+    const nextIndex =
+      index === points.length - 1
+        ? (closed ? 0 : points.length - 1)
+        : index + 1;
+    const tangentX = points[nextIndex].x - points[previousIndex].x;
+    const tangentY = points[nextIndex].y - points[previousIndex].y;
+    const length = Math.hypot(tangentX, tangentY) || 1;
+    const normalX = -tangentY / length;
+    const normalY = tangentX / length;
+    return {
+      x: point.x + normalX * distance,
+      y: point.y + normalY * distance
+    };
+  });
+}
+
+function pointAtProgress(points, progress, closed) {
+  const segmentCount = closed ? points.length : points.length - 1;
+  const position = Math.min(1, Math.max(0, progress)) * segmentCount;
+  const index = Math.min(Math.floor(position), segmentCount - 1);
+  const fraction = position - index;
+  const first = points[index];
+  const second = points[(index + 1) % points.length];
+  return {
+    x: first.x + (second.x - first.x) * fraction,
+    y: first.y + (second.y - first.y) * fraction
+  };
+}
+
+function getPathSegment(points, fromProgress, toProgress, closed) {
+  if (toProgress <= fromProgress || points.length < 2) {
+    return [];
+  }
+
+  const segmentCount = closed ? points.length : points.length - 1;
+  const start = fromProgress * segmentCount;
+  const end = toProgress * segmentCount;
+  const segment = [pointAtProgress(points, fromProgress, closed)];
+  for (
+    let vertex = Math.floor(start) + 1;
+    vertex < end;
+    vertex += 1
+  ) {
+    segment.push(points[vertex % points.length]);
+  }
+  segment.push(pointAtProgress(points, toProgress, closed));
+  return segment;
+}
+
+function drawPolyline(graphics, points, width, color, alpha) {
+  if (points.length < 2) {
+    return;
+  }
+  graphics.lineStyle(width, color, alpha);
+  graphics.moveTo(points[0].x, points[0].y);
+  for (let index = 1; index < points.length; index += 1) {
+    graphics.lineTo(points[index].x, points[index].y);
+  }
 }
 
 function drawPixelPolygon(graphics, points, color, alpha = 1) {
@@ -29,10 +248,39 @@ function drawPixelPolygon(graphics, points, color, alpha = 1) {
   graphics.endFill();
 }
 
+function drawSmoothStone(graphics, stone) {
+  const { x, y, radiusX, radiusY, color } = stone;
+  graphics.beginFill(palette.stoneShadow, 0.35);
+  graphics.drawEllipse(x + radiusX * 0.08, y + radiusY * 0.16, radiusX * 1.02, radiusY * 0.82);
+  graphics.endFill();
+
+  graphics.beginFill(color);
+  graphics.drawEllipse(x, y, radiusX, radiusY);
+  graphics.endFill();
+
+  graphics.beginFill(palette.stoneMid, 0.34);
+  graphics.drawEllipse(
+    x - radiusX * 0.18,
+    y - radiusY * 0.18,
+    radiusX * 0.72,
+    radiusY * 0.58
+  );
+  graphics.endFill();
+
+  graphics.beginFill(palette.stoneLight, 0.48);
+  graphics.drawEllipse(
+    x - radiusX * 0.25,
+    y - radiusY * 0.38,
+    radiusX * 0.42,
+    radiusY * 0.18
+  );
+  graphics.endFill();
+}
+
 function getStonePoints(stone, shape, offsetX = 0, offsetY = 0) {
   return shape.map(([x, y]) => [
-    snap(stone.x + offsetX + x * stone.radiusX),
-    snap(stone.y + offsetY + y * stone.radiusY)
+    stone.x + offsetX + x * stone.radiusX,
+    stone.y + offsetY + y * stone.radiusY
   ]);
 }
 
@@ -46,39 +294,15 @@ function drawPixelLine(
   offsetY = 0,
   thickness = 1
 ) {
-  let x = Math.round(start.x / PIXEL_SIZE) + offsetX;
-  let y = Math.round(start.y / PIXEL_SIZE) + offsetY;
-  const endX = Math.round(end.x / PIXEL_SIZE) + offsetX;
-  const endY = Math.round(end.y / PIXEL_SIZE) + offsetY;
-  const deltaX = Math.abs(endX - x);
-  const deltaY = Math.abs(endY - y);
-  const stepX = x < endX ? 1 : -1;
-  const stepY = y < endY ? 1 : -1;
-  let error = deltaX - deltaY;
-
-  graphics.beginFill(color, alpha);
-  while (true) {
-    graphics.drawRect(
-      x * PIXEL_SIZE,
-      y * PIXEL_SIZE,
-      thickness * PIXEL_SIZE,
-      thickness * PIXEL_SIZE
-    );
-    if (x === endX && y === endY) {
-      break;
-    }
-
-    const doubledError = error * 2;
-    if (doubledError > -deltaY) {
-      error -= deltaY;
-      x += stepX;
-    }
-    if (doubledError < deltaX) {
-      error += deltaX;
-      y += stepY;
-    }
-  }
-  graphics.endFill();
+  graphics.lineStyle(
+    Math.max(1, thickness * PIXEL_SIZE),
+    color,
+    alpha,
+    0.5,
+    true
+  );
+  graphics.moveTo(start.x + offsetX, start.y + offsetY);
+  graphics.lineTo(end.x + offsetX, end.y + offsetY);
 }
 
 const STONE_SHAPE = [
@@ -134,6 +358,9 @@ export class GardenRenderer {
     this.patternOperationLayer = null;
     this.patternEraseGraphic = null;
     this.patternRakeGraphic = null;
+    this.patternGeometryCache = new WeakMap();
+    this.draggedDecorationId = null;
+    this.selectedDecorationId = null;
 
     this.app.stage.eventMode = "static";
     this.app.stage.on("pointerdown", (event) => {
@@ -142,17 +369,55 @@ export class GardenRenderer {
       }
 
       const point = event.getLocalPosition(this.app.stage);
-      if (
-        point.x >= this.gardenBounds.x &&
-        point.x <= this.gardenBounds.x + this.gardenBounds.width &&
-        point.y >= this.gardenBounds.y &&
-        point.y <= this.gardenBounds.y + this.gardenBounds.height
-      ) {
-        this.callbacks.onAxisSelected({
+      if (!this.isInsideGarden(point)) {
+        return;
+      }
+
+      const hitDecoration = this.getDecorationAtPoint(point);
+      if (hitDecoration) {
+        this.draggedDecorationId = hitDecoration.id;
+        this.selectedDecorationId = hitDecoration.id;
+        this.callbacks.onDecorationSelected(hitDecoration.id);
+        return;
+      }
+
+      if (this.state.decorationSelection) {
+        this.callbacks.onDecorationPlaced({
           x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
           y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
         });
+        return;
       }
+
+      this.callbacks.onAxisSelected({
+        x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
+        y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
+      });
+    });
+    this.app.stage.on("pointermove", (event) => {
+      if (!this.draggedDecorationId || !this.gardenBounds) {
+        return;
+      }
+      const point = event.getLocalPosition(this.app.stage);
+      if (!this.isInsideGarden(point)) {
+        return;
+      }
+      this.callbacks.onDecorationMoved(
+        this.draggedDecorationId,
+        {
+          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
+          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
+        }
+      );
+    });
+    this.app.stage.on("pointerup", () => {
+      if (this.draggedDecorationId) {
+        this.draggedDecorationId = null;
+        this.callbacks.onDecorationDragEnd();
+      }
+    });
+    this.app.stage.on("pointerupoutside", () => {
+      this.draggedDecorationId = null;
     });
   }
 
@@ -161,6 +426,81 @@ export class GardenRenderer {
       x: this.gardenBounds.x + position.x * this.gardenBounds.width,
       y: this.gardenBounds.y + position.y * this.gardenBounds.height
     };
+  }
+
+  isInsideGarden(point) {
+    return (
+      point.x >= this.gardenBounds.x &&
+      point.x <= this.gardenBounds.x + this.gardenBounds.width &&
+      point.y >= this.gardenBounds.y &&
+      point.y <= this.gardenBounds.y + this.gardenBounds.height
+    );
+  }
+
+  getDecorationAtPoint(point) {
+    const scale = Math.min(
+      this.gardenBounds.width,
+      this.gardenBounds.height
+    );
+    for (let index = this.state.decorations.length - 1; index >= 0; index -= 1) {
+      const decoration = this.state.decorations[index];
+      const position = this.getCanvasPosition({
+        x: decoration.x,
+        y: decoration.y
+      });
+      const radius = scale * 0.055 * decoration.size;
+      if (Math.hypot(point.x - position.x, point.y - position.y) <= radius) {
+        return decoration;
+      }
+    }
+    return null;
+  }
+
+  getPatternGeometry(timer) {
+    if (!timer.patternParameters) {
+      return null;
+    }
+
+    const cached = this.patternGeometryCache.get(timer);
+    if (
+      cached &&
+      cached.width === this.gardenBounds.width &&
+      cached.height === this.gardenBounds.height
+    ) {
+      return cached;
+    }
+
+    const parameters = timer.patternParameters;
+    const closed = isClosedPattern(parameters.type);
+    const centerline = createCenterline(
+      parameters,
+      this.getCanvasPosition(timer.axisPosition),
+      getPatternScale(timer, this.gardenBounds)
+    );
+    const totalWidth = (PATTERN_CONFIG.rakeToothCount - 1) * LINE_SPACING;
+    const lines = RAKE_TOOTH_OFFSETS.map((toothOffset) => {
+      const offset = toothOffset * LINE_SPACING;
+      return createOffsetPath(centerline, offset, closed);
+    });
+    const geometry = {
+      centerline,
+      lines,
+      closed,
+      totalWidth,
+      width: this.gardenBounds.width,
+      height: this.gardenBounds.height
+    };
+    this.patternGeometryCache.set(timer, geometry);
+    return geometry;
+  }
+
+  getPathTangent(points, progress, closed) {
+    const before = pointAtProgress(points, Math.max(0, progress - 0.005), closed);
+    const after = pointAtProgress(points, Math.min(1, progress + 0.005), closed);
+    const x = after.x - before.x;
+    const y = after.y - before.y;
+    const length = Math.hypot(x, y) || 1;
+    return { x: x / length, y: y / length };
   }
 
   renderPatternOperation(timer, fromProgress, toProgress) {
@@ -172,27 +512,44 @@ export class GardenRenderer {
       return;
     }
 
-    const startAngle = -Math.PI / 2 + fromProgress * Math.PI * 2;
-    const endAngle = -Math.PI / 2 + toProgress * Math.PI * 2;
-    const position = this.getCanvasPosition(timer.axisPosition);
-    const radius = snap(getTimerRadius(timer, this.gardenBounds));
+    const geometry = this.getPatternGeometry(timer);
+    if (!geometry) {
+      return;
+    }
     const subject = SUBJECTS[timer.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT];
+    const centerSegment = getPathSegment(
+      geometry.centerline,
+      fromProgress,
+      toProgress,
+      geometry.closed
+    );
+    this.patternEraseGraphic.clear();
+    this.patternEraseGraphic.lineStyle(
+      Math.max(LINE_WIDTH, geometry.totalWidth + LINE_SPACING),
+      0xffffff,
+      1
+    );
+    this.patternEraseGraphic.moveTo(
+      snap(centerSegment[0].x),
+      snap(centerSegment[0].y)
+    );
+    for (let index = 1; index < centerSegment.length; index += 1) {
+      this.patternEraseGraphic.lineTo(
+        snap(centerSegment[index].x),
+        snap(centerSegment[index].y)
+      );
+    }
 
-    this.drawPatternSector(
-      this.patternEraseGraphic,
-      position,
-      radius,
-      startAngle,
-      endAngle
-    );
-    this.drawPatternRings(
-      this.patternRakeGraphic,
-      position,
-      radius,
-      startAngle,
-      endAngle,
-      subject.patternColor
-    );
+    this.patternRakeGraphic.clear();
+    for (const line of geometry.lines) {
+      drawPolyline(
+        this.patternRakeGraphic,
+        getPathSegment(line, fromProgress, toProgress, geometry.closed),
+        LINE_WIDTH,
+        subject.patternColor,
+        SAND_LINE_ALPHA
+      );
+    }
     this.app.renderer.render(this.patternOperationLayer, {
       renderTexture: this.patternTexture,
       clear: false
@@ -202,22 +559,36 @@ export class GardenRenderer {
   renderTimerFrame() {
     const { timerState, axisPosition, startNotice } = this.state;
     if (isTimerRunning(this.state)) {
-      const position = this.getCanvasPosition(timerState.axisPosition);
-      const stickLength = getTimerRadius(timerState, this.gardenBounds);
-      this.drawAxis(
-        position,
-        stickLength,
-        timerState.progress,
-        timerState.subjectId
-      );
+      const geometry = this.getPatternGeometry(timerState);
+      if (geometry) {
+        const position = pointAtProgress(
+          geometry.centerline,
+          timerState.progress,
+          geometry.closed
+        );
+        this.drawRakeTool(
+          position,
+          this.getPathTangent(
+            geometry.centerline,
+            timerState.progress,
+            geometry.closed
+          ),
+          geometry.totalWidth + LINE_SPACING,
+          timerState.subjectId
+        );
+      }
     } else if (axisPosition) {
       const position = this.getCanvasPosition(axisPosition);
-      const stickLength = getAxisLength(
-        position,
+      const previewLength = getPatternScaleForDuration(
         this.state.durationMinutes,
         this.gardenBounds
       );
-      this.drawAxis(position, stickLength, 0, this.state.selectedSubject);
+      this.drawRakeTool(
+        position,
+        { x: 1, y: 0 },
+        Math.min(24, previewLength * 0.25),
+        this.state.selectedSubject
+      );
     } else if (this.axisGraphic) {
       this.axisGraphic.clear();
     }
@@ -246,7 +617,7 @@ export class GardenRenderer {
   }
 
   draw() {
-    this.app.renderer.resize(window.innerWidth, window.innerHeight);
+
     this.app.stage.removeChildren();
     if (this.patternTexture) {
       this.patternTexture.destroy(true);
@@ -267,19 +638,20 @@ export class GardenRenderer {
     this.axisGraphic = null;
     this.timerStatusLabel = null;
     this.gardenTextureSprite = null;
+    this.patternGeometryCache = new WeakMap();
 
     const width = this.app.renderer.screen.width;
-    const height = this.app.renderer.screen.height;
+    const height = this.app.renderer.screen.height - this.state.tabHeight;
     const margin = snap(Math.min(52, Math.max(20, width * 0.055)));
     const gardenWidth = Math.max(PIXEL_SIZE, snap(width - margin * 2));
     const controlsLayout = getControlsLayout(margin, gardenWidth);
-    const top = snap(
+    const top = this.state.readOnly ? 78 : snap(
       Math.max(
         Math.min(158, Math.max(136, height * 0.2)),
         controlsLayout.controlBottom + 10
       )
     );
-    const bottom = snap(height - 46);
+    const bottom = snap(height - (this.state.readOnly ? 24 : 78));
 
     this.gardenBounds = {
       x: margin,
@@ -308,35 +680,33 @@ export class GardenRenderer {
 
     const gardenSurface = new PIXI.Graphics();
     gardenSurface.beginFill(palette.sandEdge);
-    gardenSurface.drawRect(
+    gardenSurface.drawRoundedRect(
       this.gardenBounds.x,
       this.gardenBounds.y,
       this.gardenBounds.width,
-      this.gardenBounds.height
+      this.gardenBounds.height,
+      18
     );
     gardenSurface.endFill();
     gardenSurface.beginFill(palette.sand);
-    gardenSurface.drawRect(
-      this.gardenBounds.x + PIXEL_SIZE,
-      this.gardenBounds.y + PIXEL_SIZE,
-      this.gardenBounds.width - PIXEL_SIZE * 2,
-      this.gardenBounds.height - PIXEL_SIZE * 2
+    gardenSurface.drawRoundedRect(
+      this.gardenBounds.x + 3,
+      this.gardenBounds.y + 3,
+      this.gardenBounds.width - 6,
+      this.gardenBounds.height - 6,
+      15
     );
     gardenSurface.endFill();
-    gardenSurface.beginFill(palette.sandInset, 0.7);
-    gardenSurface.drawRect(
-      this.gardenBounds.x + PIXEL_SIZE * 2,
-      this.gardenBounds.y + PIXEL_SIZE * 2,
-      this.gardenBounds.width - PIXEL_SIZE * 4,
-      PIXEL_SIZE
+    const sandGlow = new PIXI.Graphics();
+    sandGlow.beginFill(palette.sandInset, 0.16);
+    sandGlow.drawEllipse(
+      this.gardenBounds.x + this.gardenBounds.width * 0.42,
+      this.gardenBounds.y + this.gardenBounds.height * 0.38,
+      this.gardenBounds.width * 0.38,
+      this.gardenBounds.height * 0.45
     );
-    gardenSurface.drawRect(
-      this.gardenBounds.x + PIXEL_SIZE * 2,
-      this.gardenBounds.y + PIXEL_SIZE * 2,
-      PIXEL_SIZE,
-      this.gardenBounds.height - PIXEL_SIZE * 4
-    );
-    gardenSurface.endFill();
+    sandGlow.endFill();
+    gardenArtwork.addChild(sandGlow);
 
     const seedWidth = Math.max(PIXEL_SIZE, this.gardenBounds.width - 24);
     const seedHeight = Math.max(PIXEL_SIZE, this.gardenBounds.height - 24);
@@ -359,33 +729,32 @@ export class GardenRenderer {
       const color = palette.grain[
         Math.floor(nextGrainValue() * palette.grain.length)
       ];
-      const grainWidth = nextGrainValue() < 0.16 ? PIXEL_SIZE * 2 : PIXEL_SIZE;
-      gardenSurface.beginFill(color, 0.28 + nextGrainValue() * 0.18);
-      gardenSurface.drawRect(x, y, grainWidth, PIXEL_SIZE);
+      const grainWidth =
+        nextGrainValue() < 0.16 ? PIXEL_SIZE * 3 : PIXEL_SIZE * 1.5;
+      gardenSurface.beginFill(color, 0.12 + nextGrainValue() * 0.12);
+      gardenSurface.drawEllipse(x, y, grainWidth, PIXEL_SIZE * 0.75);
       gardenSurface.endFill();
     }
     gardenArtwork.addChild(gardenSurface);
 
-    const stones = this.getStoneDefinitions();
-    this.rebuildPatternTexture(gardenArtwork, stones);
-    this.drawStones(gardenArtwork, stones);
-
+    this.rebuildPatternTexture(gardenArtwork);
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
+    this.drawDecorations(gardenArtwork);
 
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
       height,
-      resolution: 1 / PIXEL_SIZE
+      resolution: 1
     });
-    this.gardenTexture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
+    this.gardenTexture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     this.gardenTextureSprite = new PIXI.Sprite(this.gardenTexture);
     this.gardenTextureSprite.eventMode = "none";
     this.app.stage.addChild(this.gardenTextureSprite);
 
     const uiLayer = new PIXI.Container();
     this.app.stage.addChild(uiLayer);
-    addText(uiLayer, "枯山水タイマー", margin, 27, {
+    addText(uiLayer, this.state.title, margin, 16, {
       fontFamily: PIXEL_ART.fontFamily,
       fontSize: Math.min(24, Math.max(19, width * 0.052)),
       fontWeight: "500",
@@ -393,15 +762,16 @@ export class GardenRenderer {
     });
     addText(
       uiLayer,
-      "砂地をクリック / タップして回転軸を配置",
+      this.state.readOnly ? this.state.summary : "砂地をタップして模様の起点を配置",
       margin,
-      65,
+      49,
       {
         fontFamily: PIXEL_ART.fontFamily,
         fontSize: Math.min(13, Math.max(11, width * 0.031)),
         fill: palette.secondaryInk
       }
     );
+    if (this.state.readOnly) return this.renderGardenTexture();
     this.timerStatusLabel = drawControls(
       uiLayer,
       margin,
@@ -410,165 +780,142 @@ export class GardenRenderer {
       this.state,
       this.callbacks
     );
+    drawDecorationToolbar(
+      uiLayer,
+      margin,
+      this.gardenBounds,
+      this.state,
+      this.callbacks
+    );
     this.renderTimerFrame();
   }
 
-  getStoneDefinitions() {
-    const scale = Math.min(this.gardenBounds.width, this.gardenBounds.height);
-    return [
-      {
-        x: snap(this.gardenBounds.x + this.gardenBounds.width * 0.32),
-        y: snap(this.gardenBounds.y + this.gardenBounds.height * 0.39),
-        radiusX: snap(scale * 0.055),
-        radiusY: snap(scale * 0.037),
-        color: palette.stone
-      },
-      {
-        x: snap(this.gardenBounds.x + this.gardenBounds.width * 0.7),
-        y: snap(this.gardenBounds.y + this.gardenBounds.height * 0.61),
-        radiusX: snap(scale * 0.072),
-        radiusY: snap(scale * 0.046),
-        color: palette.stoneMid
-      }
-    ];
-  }
-
-  drawInitialRakeLines(graphics, stones) {
-    const firstLineY = this.gardenBounds.y + LINE_SPACING;
-    const lastLineY =
-      this.gardenBounds.y + this.gardenBounds.height - LINE_SPACING;
-    const lineCount = Math.max(
-      1,
-      Math.floor((lastLineY - firstLineY) / LINE_SPACING) + 1
-    );
+  drawInitialRakeLines(graphics) {
     const startX = this.gardenBounds.x + PIXEL_SIZE * 3;
     const endX = this.gardenBounds.x + this.gardenBounds.width - PIXEL_SIZE * 3;
     const sampleCount = Math.max(
       1,
       Math.floor((endX - startX) / PIXEL_SIZE)
     );
-
-    for (let lane = 0; lane < lineCount; lane += 1) {
-      const baseY = firstLineY + lane * LINE_SPACING;
-      let previousY = null;
-      graphics.beginFill(palette.flowLine, SAND_LINE_ALPHA);
+    const groupSpacing = LINE_SPACING * 4;
+    const firstBaseY =
+      this.gardenBounds.y + groupSpacing + LINE_SPACING * 1.5;
+    const lastBaseY =
+      this.gardenBounds.y + this.gardenBounds.height - groupSpacing;
+    const baseLines = [];
+    for (
+      let baseY = firstBaseY;
+      baseY <= lastBaseY;
+      baseY += groupSpacing
+    ) {
+      const points = [];
       for (let sample = 0; sample <= sampleCount; sample += 1) {
         const progress = sample / sampleCount;
         const x = startX + sample * PIXEL_SIZE;
-        let y =
+        const y =
           baseY +
-          Math.sin(progress * Math.PI * 3.2 + lane * 0.36) * PIXEL_SIZE * 0.7 +
-          Math.sin(progress * Math.PI * 1.15 - lane * 0.19) * PIXEL_SIZE * 0.4;
-
-        for (const stone of stones) {
-          const horizontalDistance = (x - stone.x) / (stone.radiusX * 2.5);
-          const verticalDistance = (baseY - stone.y) / (stone.radiusY * 3);
-          const influence = Math.exp(
-            -(horizontalDistance ** 2) * 1.4 - (verticalDistance ** 2) * 0.8
-          );
-          const direction = baseY < stone.y ? -1 : 1;
-          y += direction * (stone.radiusY + PIXEL_SIZE * 2) * influence;
-        }
-
-        y = Math.max(
-          this.gardenBounds.y + PIXEL_SIZE * 2,
-          Math.min(
-            this.gardenBounds.y + this.gardenBounds.height - PIXEL_SIZE * 3,
-            y
-          )
-        );
-        const pixelY = snap(y);
-        const fromY = previousY === null ? pixelY : Math.min(previousY, pixelY);
-        const toY = previousY === null ? pixelY : Math.max(previousY, pixelY);
-        for (let fillY = fromY; fillY <= toY; fillY += PIXEL_SIZE) {
-          graphics.drawRect(snap(x), fillY, PIXEL_SIZE, PIXEL_SIZE);
-        }
-        previousY = pixelY;
+          Math.sin(progress * Math.PI * 3.2 + baseY * 0.008) * PIXEL_SIZE * 0.7 +
+          Math.sin(progress * Math.PI * 1.15) * PIXEL_SIZE * 0.4;
+        points.push({ x, y });
       }
-      graphics.endFill();
+      baseLines.push(points);
+    }
+
+    for (const baseLine of baseLines) {
+      for (const toothOffset of RAKE_TOOTH_OFFSETS) {
+        const offsetPoints = createOffsetPath(
+          baseLine,
+          toothOffset * LINE_SPACING,
+          false
+        );
+        graphics.lineStyle(LINE_WIDTH, palette.flowLine, SAND_LINE_ALPHA);
+        graphics.moveTo(offsetPoints[0].x, offsetPoints[0].y);
+        for (const point of offsetPoints) {
+          const y = Math.max(
+            this.gardenBounds.y + PIXEL_SIZE * 2,
+            Math.min(
+              this.gardenBounds.y +
+                this.gardenBounds.height -
+                PIXEL_SIZE * 3,
+              point.y
+            )
+          );
+          graphics.lineTo(point.x, y);
+        }
+      }
     }
   }
 
-  drawStones(container, stones) {
+  drawDecorations(container) {
     const graphics = new PIXI.Graphics();
-    for (const stone of stones) {
-      drawPixelPolygon(
-        graphics,
-        getStonePoints(stone, STONE_SHAPE, PIXEL_SIZE, PIXEL_SIZE),
-        palette.stoneShadow,
-        0.8
-      );
-      drawPixelPolygon(
-        graphics,
-        getStonePoints(stone, STONE_SHAPE),
-        stone.color
-      );
-      drawPixelPolygon(
-        graphics,
-        getStonePoints(stone, STONE_SHADE),
-        palette.stoneDark,
-        0.72
-      );
-      drawPixelPolygon(
-        graphics,
-        getStonePoints(stone, STONE_HIGHLIGHT),
-        palette.stoneLight
-      );
+    const scale = Math.min(
+      this.gardenBounds.width,
+      this.gardenBounds.height
+    );
+    for (const decoration of this.state.decorations ?? []) {
+      const position = this.getCanvasPosition({
+        x: decoration.x,
+        y: decoration.y
+      });
+      const baseSize = scale * 0.055 * decoration.size;
+      if (decoration.type === "stone") {
+        const stone = {
+          x: position.x,
+          y: position.y,
+          radiusX: baseSize,
+          radiusY: baseSize * 0.68,
+          color: OBJECT_TYPES.stone.colors[decoration.variant % 4]
+        };
+        drawSmoothStone(graphics, stone);
+        continue;
+      }
+
+      const points =
+        decoration.type === "maple"
+          ? [
+            [0, -1], [0.28, -0.5], [0.72, -0.68], [0.62, -0.18],
+            [1, 0], [0.5, 0.22], [0.58, 0.72], [0.12, 0.48],
+            [0, 1], [-0.12, 0.48], [-0.58, 0.72], [-0.5, 0.22],
+            [-1, 0], [-0.62, -0.18], [-0.72, -0.68], [-0.28, -0.5]
+          ]
+          : decoration.type === "ginkgo"
+            ? [
+              [-0.9, 0.42], [-0.72, -0.18], [-0.38, -0.66],
+              [0.05, -0.86], [0.42, -0.62], [0.84, -0.18],
+              [0.96, 0.36], [0.48, 0.32], [0, 0.52],
+              [-0.48, 0.32]
+            ]
+            : [
+              [-0.18, -0.9], [0.18, -0.72], [0.62, -0.62],
+              [0.82, -0.18], [0.58, 0.18], [0.18, 0.82],
+              [-0.18, 0.62], [-0.72, 0.28], [-0.64, -0.18]
+            ];
+      const color =
+        OBJECT_TYPES[decoration.type].colors[
+          decoration.variant % OBJECT_TYPES[decoration.type].colors.length
+        ];
+      const rotated = points.map(([x, y]) => {
+        const angle = decoration.rotation ?? 0;
+        const localX = x * baseSize;
+        const localY = y * baseSize;
+        return [
+          snap(position.x + localX * Math.cos(angle) - localY * Math.sin(angle)),
+          snap(position.y + localX * Math.sin(angle) + localY * Math.cos(angle))
+        ];
+      });
+      drawPixelPolygon(graphics, rotated, color, 0.92);
     }
     container.addChild(graphics);
   }
 
-  drawPatternSector(graphics, position, radius, startAngle, endAngle) {
-    graphics.clear();
-    const center = { x: snap(position.x), y: snap(position.y) };
-    const pixelRadius = Math.max(PIXEL_SIZE, snap(radius));
-    graphics.beginFill(0xffffff, 1);
-    graphics.moveTo(center.x, center.y);
-    graphics.lineTo(
-      snap(center.x + Math.cos(startAngle) * pixelRadius),
-      snap(center.y + Math.sin(startAngle) * pixelRadius)
-    );
-    graphics.arc(center.x, center.y, pixelRadius, startAngle, endAngle);
-    graphics.lineTo(center.x, center.y);
-    graphics.closePath();
-    graphics.endFill();
-  }
-
-  drawPatternRings(graphics, position, radius, startAngle, endAngle, color) {
-    graphics.clear();
-    const center = { x: snap(position.x), y: snap(position.y) };
-    for (
-      let ringRadius = LINE_SPACING;
-      ringRadius <= radius;
-      ringRadius += LINE_SPACING
-    ) {
-      const sampleCount = Math.max(
-        1,
-        Math.ceil((Math.abs(endAngle - startAngle) * ringRadius) / PIXEL_SIZE)
-      );
-      graphics.lineStyle(PIXEL_SIZE, color, SAND_LINE_ALPHA);
-      for (let sample = 0; sample <= sampleCount; sample += 1) {
-        const angle =
-          startAngle + ((endAngle - startAngle) * sample) / sampleCount;
-        const x = snap(center.x + Math.cos(angle) * ringRadius);
-        const y = snap(center.y + Math.sin(angle) * ringRadius);
-        if (sample === 0) {
-          graphics.moveTo(x, y);
-        } else {
-          graphics.lineTo(x, y);
-        }
-      }
-    }
-  }
-
-  rebuildPatternTexture(gardenArtwork, stones) {
+  rebuildPatternTexture(gardenArtwork) {
     this.patternTexture = PIXI.RenderTexture.create({
       width: this.app.renderer.screen.width,
       height: this.app.renderer.screen.height,
-      resolution: 1 / PIXEL_SIZE
+      resolution: 1
     });
     const patternSprite = new PIXI.Sprite(this.patternTexture);
-    patternSprite.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.NEAREST;
+    patternSprite.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     gardenArtwork.addChild(patternSprite);
 
     this.patternOperationLayer = new PIXI.Container();
@@ -581,7 +928,7 @@ export class GardenRenderer {
     );
 
     const initialRake = new PIXI.Graphics();
-    this.drawInitialRakeLines(initialRake, stones);
+    this.drawInitialRakeLines(initialRake);
     this.app.renderer.render(initialRake, {
       renderTexture: this.patternTexture,
       clear: true
@@ -595,51 +942,64 @@ export class GardenRenderer {
     }
   }
 
-  drawAxis(
-    position,
-    stickLength,
-    progress = 0,
-    subjectId = DEFAULT_SUBJECT
-  ) {
-    const angle = progress * Math.PI * 2;
-    const pivot = { x: snap(position.x), y: snap(position.y) };
-    const snappedLength = snap(stickLength);
-    const stickEnd = {
-      x: snap(pivot.x + Math.sin(angle) * snappedLength),
-      y: snap(pivot.y - Math.cos(angle) * snappedLength)
-    };
+  drawRakeTool(position, tangent, toolWidth, subjectId = DEFAULT_SUBJECT) {
     const stick = this.axisGraphic;
+    if (!stick) {
+      return;
+    }
     stick.clear();
 
-    const rodThickness = Math.max(
-      1,
-      Math.round(ROTATION_AXIS_STYLE.rodWidth / PIXEL_SIZE)
-    );
+    const rodThickness = Math.max(1.5, ROTATION_AXIS_STYLE.rodWidth);
     const subject = SUBJECTS[subjectId] ?? SUBJECTS[DEFAULT_SUBJECT];
+    const tangentLength = Math.hypot(tangent.x, tangent.y) || 1;
+    const normal = {
+      x: -tangent.y / tangentLength,
+      y: tangent.x / tangentLength
+    };
+    const halfWidth = Math.max(PIXEL_SIZE, toolWidth) / 2;
+    const center = { x: position.x, y: position.y };
+    const rakeStart = {
+      x: snap(center.x - normal.x * halfWidth),
+      y: snap(center.y - normal.y * halfWidth)
+    };
+    const rakeEnd = {
+      x: snap(center.x + normal.x * halfWidth),
+      y: snap(center.y + normal.y * halfWidth)
+    };
     drawPixelLine(
       stick,
-      pivot,
-      stickEnd,
+      rakeStart,
+      rakeEnd,
       subject.axisColor,
       ROTATION_AXIS_STYLE.opacity,
       0,
       0,
       rodThickness
     );
+    for (const toothOffset of RAKE_TOOTH_OFFSETS) {
+      const toothPosition = {
+        x: snap(
+          center.x +
+            normal.x * toothOffset * LINE_SPACING
+        ),
+        y: snap(
+          center.y +
+            normal.y * toothOffset * LINE_SPACING
+        )
+      };
+      stick.beginFill(subject.axisColor, ROTATION_AXIS_STYLE.opacity);
+      stick.drawCircle(toothPosition.x, toothPosition.y,       2.2);
+      stick.endFill();
+    }
 
     const pivotSize = Math.max(
       1,
       Math.round(ROTATION_AXIS_STYLE.pivotSize / PIXEL_SIZE)
     );
-    const centerX = Math.round(pivot.x / PIXEL_SIZE);
-    const centerY = Math.round(pivot.y / PIXEL_SIZE);
+    const centerX = Math.round(center.x / PIXEL_SIZE);
+    const centerY = Math.round(center.y / PIXEL_SIZE);
     stick.beginFill(subject.axisColor, ROTATION_AXIS_STYLE.opacity);
-    stick.drawRect(
-      (centerX - Math.floor(pivotSize / 2)) * PIXEL_SIZE,
-      (centerY - Math.floor(pivotSize / 2)) * PIXEL_SIZE,
-      pivotSize * PIXEL_SIZE,
-      pivotSize * PIXEL_SIZE
-    );
+    stick.drawCircle(centerX * PIXEL_SIZE, centerY * PIXEL_SIZE, pivotSize * PIXEL_SIZE);
     stick.endFill();
   }
 }

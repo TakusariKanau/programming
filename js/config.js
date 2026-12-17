@@ -1,22 +1,22 @@
 export const palette = {
-  background: 0xe9e5db,
-  ink: 0x34362f,
-  secondaryInk: 0x5b5d54,
-  sand: 0xd8d0be,
-  sandEdge: 0xb5aa94,
-  sandInset: 0xe9e1d1,
-  grain: [0xc5bba7, 0xe4ddce, 0xbfb49f],
-  flowLine: 0xa39a86,
-  stoneShadow: 0xaaa18f,
-  stone: 0x85877d,
-  stoneMid: 0x777b72,
-  stoneLight: 0xb3b1a4,
-  stoneDark: 0x686b63,
+  background: 0xf4f1e8,
+  ink: 0x35403a,
+  secondaryInk: 0x747b70,
+  sand: 0xe5dcc8,
+  sandEdge: 0xcac0aa,
+  sandInset: 0xf8f4e8,
+  grain: [0xd1c7b1, 0xeee7d8, 0xbeb39f],
+  flowLine: 0xaaa38f,
+  stoneShadow: 0xaaa99c,
+  stone: 0x7e8177,
+  stoneMid: 0x74786f,
+  stoneLight: 0xb7b6a8,
+  stoneDark: 0x62675f,
 };
 
 export const PIXEL_ART = Object.freeze({
-  pixelSize: 2,
-  fontFamily: '"DotGothic16", sans-serif'
+  pixelSize: 1,
+  fontFamily: '"Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Noto Sans JP", sans-serif'
 });
 
 export const SUBJECTS = Object.freeze({
@@ -57,6 +57,81 @@ export const ROTATION_AXIS_STYLE = Object.freeze({
 
 export const SAND_LINE_SPACING = 12;
 export const SAND_LINE_ALPHA = 0.82;
+export const SAND_LINE_WIDTH = 1.25;
+export const RAKE_TOOTH_COUNT = 4;
+export const RAKE_TOOTH_OFFSETS = Object.freeze([-1.5, -0.5, 0.5, 1.5]);
+
+export const OBJECT_TYPES = Object.freeze({
+  stone: Object.freeze({
+    label: "石",
+    icon: "石",
+    sizeRange: Object.freeze([0.8, 1.35]),
+    colors: Object.freeze([0x85877d, 0x777b72, 0x686b63, 0xaaa18f])
+  }),
+  maple: Object.freeze({
+    label: "モミジ",
+    icon: "紅",
+    sizeRange: Object.freeze([0.75, 1.2]),
+    colors: Object.freeze([0xa56f64, 0xb47e67, 0x91685d])
+  }),
+  ginkgo: Object.freeze({
+    label: "イチョウ",
+    icon: "黄",
+    sizeRange: Object.freeze([0.75, 1.18]),
+    colors: Object.freeze([0xb5a66e, 0xc3b678, 0x9f9663])
+  }),
+  cherry: Object.freeze({
+    label: "桜",
+    icon: "桜",
+    sizeRange: Object.freeze([0.72, 1.12]),
+    colors: Object.freeze([0xd5aaa8, 0xe1bdb9, 0xc49a98])
+  })
+});
+
+export const PATTERN_CONFIG = Object.freeze({
+  sampleCount: 192,
+  rakeToothCount: RAKE_TOOTH_COUNT,
+  rakeToothOffsets: RAKE_TOOTH_OFFSETS,
+  minimumLineCount: RAKE_TOOTH_COUNT,
+  maximumLineCount: RAKE_TOOTH_COUNT,
+  curveTypes: Object.freeze([
+    Object.freeze({ id: "distortedCircle", weight: 0.2 }),
+    Object.freeze({ id: "serpentine", weight: 0.24 }),
+    Object.freeze({ id: "flow", weight: 0.22 }),
+    Object.freeze({ id: "arc", weight: 0.19 }),
+    Object.freeze({ id: "spiral", weight: 0.15 })
+  ]),
+  specialRules: Object.freeze([
+    Object.freeze({
+      id: "star",
+      probability: 0.1,
+      minimumDurationMs: 60_000,
+      minimumCumulativeStudyMs: 120_000,
+      requiredSubjects: Object.freeze(["mathematics"])
+    }),
+    Object.freeze({
+      id: "flower",
+      probability: 0.08,
+      minimumDurationMs: 90_000,
+      minimumCumulativeStudyMs: 300_000,
+      requiredSubjects: Object.freeze(["science"])
+    }),
+    Object.freeze({
+      id: "leaf",
+      probability: 0.12,
+      minimumDurationMs: 45_000,
+      minimumCumulativeStudyMs: 120_000,
+      requiredSubjects: Object.freeze(["japanese", "science"])
+    }),
+    Object.freeze({
+      id: "geometry",
+      probability: 0.09,
+      minimumDurationMs: 60_000,
+      minimumCumulativeStudyMs: 180_000,
+      requiredSubjects: Object.freeze(["mathematics", "socialStudies"])
+    })
+  ])
+});
 
 export const DEMO_MODE = true;
 

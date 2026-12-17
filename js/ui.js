@@ -2,6 +2,7 @@ import {
   DEFAULT_SUBJECT,
   palette,
   PIXEL_ART,
+  OBJECT_TYPES,
   SUBJECTS,
   TIMER_CONFIG
 } from "./config.js";
@@ -10,9 +11,9 @@ import { isTimerRunning } from "./timer.js";
 const PIXI = globalThis.PIXI;
 
 export function addText(container, text, x, y, style) {
-  const label = new PIXI.Text(text, style);
-  label.x = Math.round(x / PIXEL_ART.pixelSize) * PIXEL_ART.pixelSize;
-  label.y = Math.round(y / PIXEL_ART.pixelSize) * PIXEL_ART.pixelSize;
+  const label = new PIXI.Text(text, {padding: 5, ...style});
+  label.x = x;
+  label.y = y;
   container.addChild(label);
   return label;
 }
@@ -20,30 +21,28 @@ export function addText(container, text, x, y, style) {
 function addButton(container, x, y, width, height, text, onPress, options = {}) {
   const button = new PIXI.Container();
   const pixelSize = PIXEL_ART.pixelSize;
-  width = Math.round(width / pixelSize) * pixelSize;
-  height = Math.round(height / pixelSize) * pixelSize;
-  button.x = Math.round(x / pixelSize) * pixelSize;
-  button.y = Math.round(y / pixelSize) * pixelSize;
+  width = Math.round(width);
+  height = Math.round(height);
+  button.x = Math.round(x);
+  button.y = Math.round(y);
 
   const background = new PIXI.Graphics();
-  background.beginFill(options.shadow ?? palette.sandEdge);
-  background.drawRect(pixelSize, pixelSize, width, height);
-  background.endFill();
   background.beginFill(
     options.fill ?? palette.sandInset,
     options.fillAlpha ?? 1
   );
-  background.drawRect(0, 0, width - pixelSize, height - pixelSize);
+  background.drawRoundedRect(0, 0, width, height, 12);
   background.endFill();
   background.lineStyle(
     options.borderWidth ?? pixelSize,
     options.border ?? palette.sandEdge,
     1
   );
-  background.drawRect(0, 0, width - pixelSize, height - pixelSize);
+  background.drawRoundedRect(0, 0, width, height, 12);
   button.addChild(background);
 
   const label = new PIXI.Text(text, {
+    padding: 5,
     fontFamily: PIXEL_ART.fontFamily,
     fontSize: options.fontSize ?? 16,
     fontWeight: options.fontWeight ?? "500",
@@ -66,6 +65,86 @@ function addButton(container, x, y, width, height, text, onPress, options = {}) 
   });
   container.addChild(button);
   return button;
+}
+
+export function drawDecorationToolbar(
+  container,
+  margin,
+  gardenBounds,
+  state,
+  callbacks
+) {
+  const entries = Object.entries(OBJECT_TYPES);
+  const gap = 4;
+  const buttonHeight = 38;
+  const y = snapToolbarValue(
+    gardenBounds.y + gardenBounds.height + 8,
+    PIXEL_ART.pixelSize
+  );
+  const availableWidth = gardenBounds.width;
+  const columns = Math.max(
+    2,
+    Math.min(
+      entries.length + 1,
+      Math.floor((availableWidth + gap) / (48 + gap))
+    )
+  );
+  const buttonWidth = Math.min(
+    56,
+    Math.floor((availableWidth - (columns - 1) * gap) / columns)
+  );
+  const totalWidth =
+    columns * buttonWidth + (columns - 1) * gap;
+  const x = Math.round(
+    (margin + (gardenBounds.width - totalWidth) / 2) / PIXEL_ART.pixelSize
+  ) * PIXEL_ART.pixelSize;
+
+  entries.forEach(([type, objectType], index) => {
+    const selected = state.decorationSelection === type;
+    addButton(
+      container,
+      x + index * (buttonWidth + gap),
+      y,
+      buttonWidth,
+      buttonHeight,
+      objectType.icon,
+      () => callbacks.onDecorationSelectionChange(
+        selected ? null : type
+      ),
+      {
+        fill: objectType.colors[0],
+        fillAlpha: selected ? 0.9 : 0.24,
+        border: selected ? palette.ink : palette.sandEdge,
+        borderWidth: selected
+          ? PIXEL_ART.pixelSize * 2
+          : PIXEL_ART.pixelSize,
+        fontSize: 12,
+        disabled: isTimerRunning(state)
+      }
+    );
+  });
+
+  addButton(
+    container,
+    x + entries.length * (buttonWidth + gap),
+    y,
+    buttonWidth,
+    buttonHeight,
+    "削除",
+    () => callbacks.onDecorationDelete(),
+    {
+      fill: palette.sandInset,
+      border: palette.secondaryInk,
+      fontSize: 11,
+      disabled:
+        isTimerRunning(state) ||
+        state.selectedDecorationId === null
+    }
+  );
+}
+
+function snapToolbarValue(value, pixelSize) {
+  return Math.round(value / pixelSize) * pixelSize;
 }
 
 export function getControlsLayout(margin, gardenWidth) {

@@ -36,8 +36,8 @@ programming/
 - `css/style.css`: 画面とcanvasのスタイル
 - `js/main.js`: アプリの初期化と各モジュールの組み立て
 - `js/config.js`: 配色、タイマー範囲、保存キーなどの設定
-- `js/timer.js`: 時間計測、残り時間、回転角度と半径の計算
-- `js/garden.js`: PixiJSによる石・砂紋・上書き処理の描画
+- `js/timer.js`: 時間計測、残り時間、模様の乱数シードと生成パラメータの管理
+- `js/garden.js`: PixiJSによる砂紋・オブジェ・描画レイヤー・上書き処理
 - `js/ui.js`: PixiJSのボタン、時間設定、ユーザー操作の描画
 - `js/storage.js`: localStorageによる庭園データの保存・復元
 
