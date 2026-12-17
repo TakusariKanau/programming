@@ -1,3 +1,4 @@
+import { sandPlane, sandContours } from "./sandPlane.js";
 import { itemArt } from "./itemArt.js";
 import {
   palette,
@@ -408,7 +409,7 @@ export class GardenRenderer {
         x: decoration.x,
         y: decoration.y
       });
-      const radius = scale * (decoration.type === "stone" ? .081 : .055) * decoration.size;
+      const radius = scale * (decoration.type === "stone" ? .087 : .055) * decoration.size * this.plane.scale(position.y);
       if (Math.hypot(point.x - position.x, point.y - position.y) <= radius) {
         return decoration;
       }
@@ -434,16 +435,17 @@ export class GardenRenderer {
     const closed = isClosedPattern(parameters.type);
     const centerline = createCenterline(
       parameters,
-      this.getCanvasPosition(timer.axisPosition),
+      this.plane.ground(this.getCanvasPosition(timer.axisPosition)),
       getPatternScale(timer, this.gardenBounds)
     );
     const totalWidth = (PATTERN_CONFIG.rakeToothCount - 1) * LINE_SPACING;
     const lines = RAKE_TOOTH_OFFSETS.map((toothOffset) => {
       const offset = toothOffset * LINE_SPACING;
-      return createOffsetPath(centerline, offset, closed);
+      return createOffsetPath(centerline, offset, closed).map(this.plane.project);
     });
     const geometry = {
-      centerline,
+      centerline: centerline.map(this.plane.project),
+      edges: [-2,2].map(n => createOffsetPath(centerline,n*LINE_SPACING,closed).map(this.plane.project)),
       lines,
       closed,
       totalWidth,
@@ -452,15 +454,6 @@ export class GardenRenderer {
     };
     this.patternGeometryCache.set(timer, geometry);
     return geometry;
-  }
-
-  getPathTangent(points, progress, closed) {
-    const before = pointAtProgress(points, Math.max(0, progress - 0.005), closed);
-    const after = pointAtProgress(points, Math.min(1, progress + 0.005), closed);
-    const x = after.x - before.x;
-    const y = after.y - before.y;
-    const length = Math.hypot(x, y) || 1;
-    return { x: x / length, y: y / length };
   }
 
   renderPatternOperation(timer, fromProgress, toProgress) {
@@ -477,27 +470,14 @@ export class GardenRenderer {
       return;
     }
     const subject = SUBJECTS[timer.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT];
-    const centerSegment = getPathSegment(
-      geometry.centerline,
-      fromProgress,
-      toProgress,
-      geometry.closed
-    );
-    this.patternEraseGraphic.clear();
-    this.patternEraseGraphic.lineStyle(
-      Math.max(LINE_WIDTH, geometry.totalWidth + LINE_SPACING),
-      0xffffff,
-      1
-    );
-    this.patternEraseGraphic.moveTo(
-      snap(centerSegment[0].x),
-      snap(centerSegment[0].y)
-    );
-    for (let index = 1; index < centerSegment.length; index += 1) {
-      this.patternEraseGraphic.lineTo(
-        snap(centerSegment[index].x),
-        snap(centerSegment[index].y)
-      );
+    // Erase only the projected strip actually swept by the four teeth.
+    const [left,right] = geometry.edges.map(path =>
+      getPathSegment(path,fromProgress,toProgress,geometry.closed));
+    const erase = this.patternEraseGraphic;
+    erase.clear();
+    for(let i=1;i<left.length;i++){
+      const a=left[i-1], b=left[i], c=right[i], d=right[i-1];
+      erase.beginFill(0xffffff).drawPolygon([a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y]).endFill();
     }
 
     this.patternRakeGraphic.clear();
@@ -526,16 +506,15 @@ export class GardenRenderer {
           timerState.progress,
           geometry.closed
         );
-        this.drawRakeTool(
-          position,
-          this.getPathTangent(
-            geometry.centerline,
-            timerState.progress,
-            geometry.closed
-          ),
-          geometry.totalWidth + LINE_SPACING,
-          timerState.subjectId
-        );
+        const teeth = geometry.lines.map(path =>
+          pointAtProgress(path,timerState.progress,geometry.closed));
+        const color = (SUBJECTS[timerState.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT]).axisColor;
+        const g = this.axisGraphic;
+        g.clear();
+        drawPolyline(g,teeth,1.7,color,ROTATION_AXIS_STYLE.opacity);
+        g.lineStyle(0).beginFill(color,ROTATION_AXIS_STYLE.opacity);
+        for(const tooth of teeth) g.drawCircle(tooth.x,tooth.y,2*this.plane.scale(position.y));
+        g.endFill();
       }
     } else if (axisPosition) {
       const position = this.getCanvasPosition(axisPosition);
@@ -622,6 +601,7 @@ export class GardenRenderer {
       height: Math.max(PIXEL_SIZE, bottom - top)
     };
 
+    this.plane = sandPlane(this.gardenBounds);
     this.app.stage.hitArea = new PIXI.Rectangle(0, 0, width, height);
     const gardenMask = new PIXI.Graphics();
     gardenMask.beginFill(0xffffff);
@@ -660,41 +640,18 @@ export class GardenRenderer {
   }
 
   drawInitialRakeLines(graphics) {
-    const {width, height, y} = this.gardenBounds;
-    const stones = this.state.decorations.filter(d => d.type === "stone");
+    const {width,height} = this.gardenBounds;
     const scale = Math.min(width,height);
-    graphics.lineStyle(1.3, GARDEN_CONFIG.initialSandLine, 0.92);
-    const rings = stones.map(stone => ({
-      x: stone.x*width, y: stone.y*height+scale*.028*stone.size,
-      radius: scale*.081*stone.size
-    }));
-    for (const rock of rings) {
-      for (let i=1; i<=3; i++) {
-        const r = rock.radius+i*LINE_SPACING;
-        graphics.drawEllipse(rock.x,y+rock.y,r,r*.51);
-      }
-    }
-    // Leave the concentric grooves clear of the flowing lines.
-    for (let base = -30; base < height+32; base += LINE_SPACING) {
-      let drawing = false;
-      for (let x = -4; x <= width+4; x+=2) {
-        const t = x / width;
-        let v = base + scale*(0.047*Math.sin(5*t+base/135)+0.017*Math.cos(9*t-base/115));
-        for (const stone of stones) {
-          const r = scale*0.075*stone.size;
-          const dx = (x-stone.x*width)/(r*1.8);
-          const dy = (v-stone.y*height)/r;
-          v += r*1.25*dy*Math.exp(-dx*dx-dy*dy*.65);
-        }
-        if (rings.some(rock => Math.hypot(x-rock.x,(v-rock.y)/.51) < rock.radius+3.6*LINE_SPACING)) {
-          drawing = false;
-          continue;
-        }
-        if (drawing) graphics.lineTo(x,y+v);
-        else graphics.moveTo(x,y+v);
-        drawing = true;
-      }
-    }
+    const rocks = this.state.decorations.filter(item=>item.type==="stone").map(item=>{
+      const pos = this.getCanvasPosition(item);
+      const r = scale*.087*item.size;
+      const center = this.plane.ground({x:pos.x,y:pos.y+.36*r*this.plane.scale(pos.y)});
+      return {...center,r:r*.94};
+    });
+    sandContours(this.gardenBounds,this.plane,rocks,LINE_SPACING*1.38,points=>{
+      const thickness = 1.12*SAND_LINE_WIDTH*this.plane.scale(points[0].y);
+      drawPolyline(graphics,points,thickness,GARDEN_CONFIG.initialSandLine,.94);
+    });
   }
 
   drawDecorations(container) {
@@ -702,7 +659,7 @@ export class GardenRenderer {
     for (const item of this.state.decorations) {
       const pos = this.getCanvasPosition(item);
       const rigid = ["stone","lantern"].includes(item.type);
-      const radius = scale * (item.type === "stone" ? .081 : .052) * item.size;
+      const radius = scale * (item.type === "stone" ? .087 : .052) * item.size * this.plane.scale(pos.y);
       itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
     }
   }
