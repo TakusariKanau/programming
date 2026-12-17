@@ -7,7 +7,6 @@ import {
   DEFAULT_SUBJECT,
   PATTERN_CONFIG,
   GARDEN_CONFIG,
-  DECORATION_GEOMETRY,
   ROTATION_AXIS_STYLE,
   SAND_LINE_ALPHA,
   SAND_LINE_SPACING,
@@ -412,33 +411,7 @@ export class GardenRenderer {
         x: decoration.x,
         y: decoration.y
       });
-      const depthScale = this.plane.scale(position.y);
-      if (decoration.type === "lantern") {
-        const stoneRadius =
-          scale * DECORATION_GEOMETRY.stoneRadiusFactor *
-          decoration.size * depthScale;
-        const halfWidth =
-          stoneRadius * 44 / 50 *
-          DECORATION_GEOMETRY.lanternWidthScale *
-          DECORATION_GEOMETRY.lanternHitWidthScale;
-        const visualHeight =
-          stoneRadius * 83 / 50 *
-          DECORATION_GEOMETRY.lanternHeightScale;
-        const topY = position.y - visualHeight;
-        const dx = point.x - position.x;
-        if (
-          dx >= -halfWidth &&
-          dx <= halfWidth &&
-          point.y >= topY &&
-          point.y <= position.y
-        ) {
-          return decoration;
-        }
-        continue;
-      }
-      const radius = scale * (decoration.type === "stone"
-        ? DECORATION_GEOMETRY.stoneRadiusFactor
-        : .055) * decoration.size * depthScale;
+      const radius = scale * (decoration.type === "stone" ? .087 : .055) * decoration.size * this.plane.scale(position.y);
       if (Math.hypot(point.x - position.x, point.y - position.y) <= radius) {
         return decoration;
       }
@@ -673,25 +646,11 @@ export class GardenRenderer {
   drawInitialRakeLines(graphics) {
     const {width,height} = this.gardenBounds;
     const scale = Math.min(width,height);
-    const rocks = this.state.decorations.filter(item =>
-      item.type === "stone" || item.type === "lantern"
-    ).map(item=>{
+    const rocks = this.state.decorations.filter(item=>item.type==="stone").map(item=>{
       const pos = this.getCanvasPosition(item);
-      if (item.type === "lantern") {
-        const stoneRadius =
-          scale * DECORATION_GEOMETRY.stoneRadiusFactor *
-          item.size * this.plane.scale(pos.y);
-        const rx =
-          stoneRadius *
-          DECORATION_GEOMETRY.lanternSandPedestalWidthFactor *
-          DECORATION_GEOMETRY.lanternWidthScale;
-        const ry = rx * DECORATION_GEOMETRY.lanternSandPedestalDepthFactor;
-        const center = this.plane.ground({ x: pos.x, y: pos.y });
-        return { ...center, rx, ry };
-      }
-      const r = scale * DECORATION_GEOMETRY.stoneRadiusFactor * item.size;
+      const r = scale*.087*item.size;
       const center = this.plane.ground({x:pos.x,y:pos.y+.36*r*this.plane.scale(pos.y)});
-      return {...center,rx:r*.94,ry:r*.94};
+      return {...center,r:r*.94};
     });
     sandContours(this.gardenBounds,this.plane,rocks,LINE_SPACING*1.38,points=>{
       const thickness = 1.12*SAND_LINE_WIDTH*this.plane.scale(points[0].y);
@@ -704,11 +663,7 @@ export class GardenRenderer {
     for (const item of this.state.decorations) {
       const pos = this.getCanvasPosition(item);
       const rigid = ["stone","lantern","moss"].includes(item.type);
-      const radius = scale * (
-        item.type === "stone" || item.type === "lantern"
-          ? DECORATION_GEOMETRY.stoneRadiusFactor
-          : .052
-      ) * item.size * this.plane.scale(pos.y);
+      const radius = scale * (item.type === "stone" ? .087 : .052) * item.size * this.plane.scale(pos.y);
       itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
     }
   }

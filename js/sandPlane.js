@@ -28,9 +28,7 @@ export function sandContours(bounds, plane, rocks, spacing, stroke) {
     let weight=0;
     for(const rock of rocks){
       const dx=p.x-rock.x, dy=p.y-rock.y;
-      const rx=Math.max(.1,rock.rx ?? rock.r ?? 1);
-      const ry=Math.max(.1,rock.ry ?? rock.r ?? 1);
-      const r=Math.hypot(dx/rx,dy/ry)-1;
+      const r=Math.hypot(dx,dy+.1*dx)-rock.r;
       weight+=Math.exp(-r/blend);
     }
     const distance=-blend*Math.log(weight);
