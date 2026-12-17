@@ -187,3 +187,12 @@ export const TIMER_CONFIG = Object.freeze({
   durationUnitMs: DEMO_MODE ? 1000 : 60 * 1000,
   storageKey: "kare-sansui-garden-v1"
 });
+
+// Relative to the visible bounds of the standard stone, excluding shadows.
+export const LANTERN = Object.freeze({
+  displayScale: 2,
+  widthRatio: 0.9,
+  heightRatio: 2.25,
+  baseWidthRatio: 0.68,
+  contourRadiusScale: 1.08
+});

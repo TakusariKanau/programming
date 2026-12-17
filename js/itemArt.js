@@ -58,3 +58,35 @@ export function itemArt(parent, type, x, y, radius, angle = 0, shadow = false) {
   }
   return g;
 }
+
+// Garden only. The local origin is the centre of the foot on the sand.
+// Vertical coordinates run from -96 (finial) to +4 (front of plinth).
+export function gardenLantern(parent, {x,y,width,height,baseWidth}) {
+  const g = parent.addChild(new PIXI.Graphics());
+  g.position.set(x,y);
+  g.scale.set(width/100,height/100);
+  const face = (color,...points) => g.beginFill(color).drawPolygon(points).endFill();
+  const b = baseWidth / width * 50;
+  const light=0xc1cbd7, mid=0x8998ae, dark=0x52647b, shade=0x697b91;
+  g.beginFill(0x675545,.2).drawEllipse(12,0,b+10,5).endFill();
+  face(shade,-b,-4, b,-4, b,1, 6,4, -b,1);
+  face(mid,-b,-4,-b*.58,-11,b*.58,-11,b,-4,6,0);
+  face(light,-b,-4,-b*.58,-11,0,-10,6,0);
+  face(dark,6,0,b,-4,b,1,6,4);
+  face(shade,-12,-41,12,-41,10,-18,17,-10,0,-7,-17,-10,-10,-18);
+  face(mid,-12,-41,1,-41,0,-7,-17,-10,-10,-18);
+  face(light,-12,-41,-6,-41,-7,-16,-17,-10,-10,-18);
+  face(dark,-32,-46,32,-46,22,-39,0,-36,-22,-39);
+  face(mid,-32,-49,32,-49,32,-45,0,-42,-32,-45);
+  face(light,-32,-49,0,-52,32,-49,0,-46);
+  face(shade,-24,-69,24,-69,24,-50,0,-47,-24,-50);
+  face(mid,-24,-69,0,-67,0,-47,-24,-50);
+  face(0xffdda0,-19,-65,-5,-64,-5,-52,-19,-54);
+  face(0xf5b960,5,-64,19,-65,19,-54,5,-52);
+  face(dark,-50,-72,0,-78,50,-72,42,-66,0,-62,-42,-66);
+  face(mid,-50,-72,-26,-76,-9,-85,9,-85,26,-76,50,-72,0,-67);
+  face(light,-50,-72,-26,-76,-9,-85,0,-85,0,-67);
+  face(shade,0,-85,9,-85,26,-76,50,-72,0,-67);
+  face(mid,-9,-85,-6,-92,0,-96,6,-92,9,-85,0,-82);
+  face(light,-9,-85,-6,-92,0,-96,0,-82);
+}
