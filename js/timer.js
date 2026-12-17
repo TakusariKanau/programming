@@ -219,6 +219,7 @@ export function createTimer(
   );
 
   return {
+    widePattern: true,
     axisPosition: { ...axisPosition },
     radius: patternScale,
     patternScale,

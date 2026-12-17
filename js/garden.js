@@ -1,3 +1,4 @@
+import { fitPattern } from "./widePattern.js";
 import { sandPlane, sandContours } from "./sandPlane.js";
 import { itemArt } from "./itemArt.js";
 import {
@@ -143,7 +144,7 @@ function createCenterline(parameters, origin, scale) {
       }
       case "flower": {
         const radius =
-          (0.23 + 0.1 * Math.cos(angle * parameters.petals)) *
+          (0.23 + (parameters.petalDepth ?? 0.1) * Math.cos(angle * parameters.petals)) *
             parameters.length +
           noise * 0.012;
         x = Math.cos(angle) * radius;
@@ -433,24 +434,26 @@ export class GardenRenderer {
 
     const parameters = timer.patternParameters;
     const closed = isClosedPattern(parameters.type);
-    const centerline = createCenterline(
-      parameters,
-      this.plane.ground(this.getCanvasPosition(timer.axisPosition)),
-      getPatternScale(timer, this.gardenBounds)
-    );
-    const totalWidth = (PATTERN_CONFIG.rakeToothCount - 1) * LINE_SPACING;
-    const lines = RAKE_TOOTH_OFFSETS.map((toothOffset) => {
-      const offset = toothOffset * LINE_SPACING;
-      return createOffsetPath(centerline, offset, closed).map(this.plane.project);
-    });
+    const bounds = this.gardenBounds;
+    const spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
+    const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
+    const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
+    const shape = timer.widePattern && openSweep
+      ? {...parameters,direction:0.32*Math.sin(parameters.direction)} : parameters;
+    const motif = timer.widePattern && shape.type === "flower"
+      ? {...shape,petalDepth:.066} : shape;
+    const raw = createCenterline(motif,origin,timer.widePattern
+      ? Math.min(bounds.width,bounds.height)*.88 : getPatternScale(timer,bounds));
+    const projected = raw.map(this.plane.project);
+    const centerline = timer.widePattern
+      ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing) : projected;
+    const offset = n => timer.widePattern
+      ? createOffsetPath(centerline,n*spacing,closed)
+      : createOffsetPath(raw,n*spacing,closed).map(this.plane.project);
     const geometry = {
-      centerline: centerline.map(this.plane.project),
-      edges: [-2,2].map(n => createOffsetPath(centerline,n*LINE_SPACING,closed).map(this.plane.project)),
-      lines,
-      closed,
-      totalWidth,
-      width: this.gardenBounds.width,
-      height: this.gardenBounds.height
+      centerline, edges: [-2,2].map(offset),
+      lines: RAKE_TOOTH_OFFSETS.map(offset), closed,
+      width: bounds.width, height: bounds.height
     };
     this.patternGeometryCache.set(timer, geometry);
     return geometry;
@@ -485,7 +488,7 @@ export class GardenRenderer {
       drawPolyline(
         this.patternRakeGraphic,
         getPathSegment(line, fromProgress, toProgress, geometry.closed),
-        LINE_WIDTH,
+        timer.widePattern ? 1.8 : LINE_WIDTH,
         subject.patternColor,
         SAND_LINE_ALPHA
       );

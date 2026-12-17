@@ -1,5 +1,6 @@
 import { dayKey, createNavigation } from "./navigation.js";
 import {
+  DEMO_MODE,
   palette,
   SUBJECTS,
   OBJECT_TYPES,
@@ -38,6 +39,13 @@ document.querySelector("#app").appendChild(app.view);
 
 const state = loadGarden();
 state.inventory ??= {};
+if (DEMO_MODE) {
+  state.regularInventory = state.inventory;
+  state.inventory = state.demoInventory ?? Object.fromEntries(
+    Object.keys(ITEM_TYPES).map(type => [type, 5])
+  );
+  saveGarden(state);
+}
 state.goalMinutes ??= REWARD_CONFIG.defaultGoalMinutes;
 state.dailyStudyMs ??= {};
 state.dailyGoalReached ??= {};
