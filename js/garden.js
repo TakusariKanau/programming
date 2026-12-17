@@ -1,6 +1,6 @@
 import { fitPattern } from "./widePattern.js";
 import { sandPlane, sandContours } from "./sandPlane.js";
-import { itemArt } from "./itemArt.js";
+import { itemArt, gardenLantern } from "./itemArt.js";
 import {
   palette,
   PIXEL_ART,
@@ -12,7 +12,7 @@ import {
   SAND_LINE_SPACING,
   SAND_LINE_WIDTH,
   SUBJECTS,
-  OBJECT_TYPES,
+  LANTERN,
   RAKE_TOOTH_OFFSETS
 } from "./config.js";
 import {
@@ -331,9 +331,8 @@ export class GardenRenderer {
       }
 
       const point = event.getLocalPosition(this.app.stage);
-      if (!this.isInsideGarden(point)) {
-        return;
-      }
+      const inside = this.isInsideGarden(point);
+      if (this.state.decorationSelection && !inside) return;
 
       if (this.state.decorationSelection) {
         this.draggedDecorationId = null;
@@ -346,12 +345,15 @@ export class GardenRenderer {
 
       const hitDecoration = this.getDecorationAtPoint(point);
       if (hitDecoration) {
+        const anchor = this.getCanvasPosition(hitDecoration);
+        this.dragOffset = {x:point.x-anchor.x, y:point.y-anchor.y};
         this.draggedDecorationId = hitDecoration.id;
         this.selectedDecorationId = hitDecoration.id;
         this.callbacks.onDecorationSelected(hitDecoration.id);
         return;
       }
 
+      if (!inside) return;
       this.callbacks.onAxisSelected({
         x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
         y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
@@ -362,26 +364,42 @@ export class GardenRenderer {
         return;
       }
       const point = event.getLocalPosition(this.app.stage);
-      if (!this.isInsideGarden(point)) {
-        return;
-      }
-      this.callbacks.onDecorationMoved(
-        this.draggedDecorationId,
-        {
-          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
-          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
-        }
-      );
+      const {x,y,width,height} = this.gardenBounds;
+      if (point.y >= y+height) return;
+      this.callbacks.onDecorationMoved(this.draggedDecorationId, {
+        x:(point.x-this.dragOffset.x-x)/width,
+        y:(point.y-this.dragOffset.y-y)/height
+      });
     });
-    this.app.stage.on("pointerup", () => {
-      if (this.draggedDecorationId) {
-        this.draggedDecorationId = null;
+    const finish = event => {
+      if (!this.draggedDecorationId) return;
+      this.draggedDecorationId = null;
+      const point = event.getLocalPosition(this.app.stage);
+      const {width,height,y} = this.gardenBounds;
+      if (Math.abs(point.x-width/2)<48 && point.y>=y+height &&
+          point.y<this.app.renderer.screen.height) {
+        this.callbacks.onDecorationDelete();
+      } else {
         this.callbacks.onDecorationDragEnd();
       }
-    });
-    this.app.stage.on("pointerupoutside", () => {
-      this.draggedDecorationId = null;
-    });
+    };
+    this.app.stage.on("pointerup",finish);
+    this.app.stage.on("pointerupoutside",finish);
+  }
+
+  // Stone artwork spans 97 x 66 units at radius 50. Keep legacy lantern
+  // positions anchored on the ground, independent of their old random size.
+  lanternLayout(item) {
+    const {width:w,height:h} = this.gardenBounds;
+    const pos = this.getCanvasPosition(item);
+    const unit = Math.min(w,h)*.087*LANTERN.displayScale;
+    const width = unit*1.94*LANTERN.widthRatio;
+    const height = unit*1.32*LANTERN.heightRatio;
+    const scale = this.plane.scale(pos.y);
+    const x = Math.max(width*scale/2,Math.min(w-width*scale/2,pos.x));
+    const y = Math.min(pos.y,this.gardenBounds.y+h-height*scale*.05);
+    return {x,y,width:width*scale,height:height*scale,
+      baseWidth:width*scale*LANTERN.baseWidthRatio};
   }
 
   getCanvasPosition(position) {
@@ -407,6 +425,15 @@ export class GardenRenderer {
     );
     for (let index = this.state.decorations.length - 1; index >= 0; index -= 1) {
       const decoration = this.state.decorations[index];
+      if (decoration.type === "lantern") {
+        const {x,y,width,height,baseWidth} = this.lanternLayout(decoration);
+        const elevation=(y-point.y)/height;
+        const half = elevation>.62 ? width/2 : elevation>.36 ? width*.32 :
+          elevation>.12 ? width*.17 : baseWidth/2;
+        if (elevation>=-.04-4/height && elevation<=.96+4/height &&
+            Math.abs(point.x-x)<=half+4) return decoration;
+        continue;
+      }
       const position = this.getCanvasPosition({
         x: decoration.x,
         y: decoration.y
@@ -628,7 +655,7 @@ export class GardenRenderer {
     this.rebuildPatternTexture(gardenArtwork);
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
-    this.drawDecorations(gardenArtwork);
+    this.drawDecorations(this.gardenLayer, gardenMask);
 
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
@@ -646,7 +673,13 @@ export class GardenRenderer {
   drawInitialRakeLines(graphics) {
     const {width,height} = this.gardenBounds;
     const scale = Math.min(width,height);
-    const rocks = this.state.decorations.filter(item=>item.type==="stone").map(item=>{
+    const rocks = this.state.decorations.filter(item=>
+      item.type==="stone" || item.type==="lantern").map(item=>{
+      if (item.type==="lantern") {
+        const foot = this.lanternLayout(item);
+        const radius = foot.baseWidth / (2*this.plane.scale(foot.y));
+        return {...this.plane.ground(foot),r:radius*LANTERN.contourRadiusScale};
+      }
       const pos = this.getCanvasPosition(item);
       const r = scale*.087*item.size;
       const center = this.plane.ground({x:pos.x,y:pos.y+.36*r*this.plane.scale(pos.y)});
@@ -658,13 +691,18 @@ export class GardenRenderer {
     });
   }
 
-  drawDecorations(container) {
+  drawDecorations(container, gardenMask) {
     const scale = Math.min(this.gardenBounds.width, this.gardenBounds.height);
     for (const item of this.state.decorations) {
+      if (item.type==="lantern") {
+        gardenLantern(container,this.lanternLayout(item));
+        continue;
+      }
       const pos = this.getCanvasPosition(item);
-      const rigid = ["stone","lantern","moss"].includes(item.type);
+      const rigid = ["stone","moss"].includes(item.type);
       const radius = scale * (item.type === "stone" ? .087 : .052) * item.size * this.plane.scale(pos.y);
-      itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
+      const art = itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
+      art.mask = gardenMask;
     }
   }
 
