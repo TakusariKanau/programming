@@ -287,6 +287,7 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
   onStart: startTimer
 });
 
+await PIXI.Assets.load("./assets/garden-day.png");
 redraw();
 app.ticker.add(updateTimer);
 app.ticker.add(navigation.checkDate);

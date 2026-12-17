@@ -1,3 +1,4 @@
+import { itemArt } from "./itemArt.js";
 import {
   palette,
   PIXEL_ART,
@@ -243,48 +244,6 @@ function drawPolyline(graphics, points, width, color, alpha) {
   }
 }
 
-function drawPixelPolygon(graphics, points, color, alpha = 1) {
-  graphics.beginFill(color, alpha);
-  graphics.drawPolygon(points.flat());
-  graphics.endFill();
-}
-
-function drawSmoothStone(graphics, stone) {
-  const { x, y, radiusX, radiusY, color } = stone;
-  graphics.beginFill(palette.stoneShadow, 0.35);
-  graphics.drawEllipse(x + radiusX * 0.08, y + radiusY * 0.16, radiusX * 1.02, radiusY * 0.82);
-  graphics.endFill();
-
-  graphics.beginFill(color);
-  graphics.drawEllipse(x, y, radiusX, radiusY);
-  graphics.endFill();
-
-  graphics.beginFill(palette.stoneMid, 0.34);
-  graphics.drawEllipse(
-    x - radiusX * 0.18,
-    y - radiusY * 0.18,
-    radiusX * 0.72,
-    radiusY * 0.58
-  );
-  graphics.endFill();
-
-  graphics.beginFill(palette.stoneLight, 0.48);
-  graphics.drawEllipse(
-    x - radiusX * 0.25,
-    y - radiusY * 0.38,
-    radiusX * 0.42,
-    radiusY * 0.18
-  );
-  graphics.endFill();
-}
-
-function getStonePoints(stone, shape, offsetX = 0, offsetY = 0) {
-  return shape.map(([x, y]) => [
-    stone.x + offsetX + x * stone.radiusX,
-    stone.y + offsetY + y * stone.radiusY
-  ]);
-}
-
 function drawPixelLine(
   graphics,
   start,
@@ -449,7 +408,7 @@ export class GardenRenderer {
         x: decoration.x,
         y: decoration.y
       });
-      const radius = scale * 0.055 * decoration.size;
+      const radius = scale * (decoration.type === "stone" ? .081 : .055) * decoration.size;
       if (Math.hypot(point.x - position.x, point.y - position.y) <= radius) {
         return decoration;
       }
@@ -642,10 +601,20 @@ export class GardenRenderer {
 
     const width = this.app.renderer.screen.width;
     const height = this.app.renderer.screen.height;
-    const margin = Math.min(18, width * 0.03);
-    const gardenWidth = Math.max(PIXEL_SIZE, width - margin * 2);
-    const top = Math.round(height * 0.28);
-    const bottom = Math.round(height - 86);
+    const gardenBackground = PIXI.Sprite.from("./assets/garden-day.png");
+    gardenBackground.eventMode = "none";
+    const sourceWidth = gardenBackground.texture.width || 1179;
+    const sourceHeight = gardenBackground.texture.height || 2556;
+    const coverScale = Math.max(width / sourceWidth, height / sourceHeight);
+    gardenBackground.scale.set(coverScale);
+    gardenBackground.x = (width - sourceWidth * coverScale) / 2;
+    gardenBackground.y = (height - sourceHeight * coverScale) / 2;
+    gardenBackground.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
+    // The lowest foliage in garden-day.png ends at 44.6% of image height.
+    const margin = 0;
+    const gardenWidth = width;
+    const top = Math.max(62, Math.ceil(gardenBackground.y + gardenBackground.height * 0.45));
+    const bottom = height - this.state.tabHeight;
     this.gardenBounds = {
       x: margin,
       y: top,
@@ -671,49 +640,7 @@ export class GardenRenderer {
     this.gardenLayer = new PIXI.Container();
     this.gardenLayer.addChild(gardenMask, gardenArtwork);
 
-    const gardenBackground = PIXI.Sprite.from("./assets/garden-day.png");
-    gardenBackground.eventMode = "none";
-    const sourceWidth = gardenBackground.texture.width || 1179;
-    const sourceHeight = gardenBackground.texture.height || 2556;
-    const coverScale = Math.max(width / sourceWidth, height / sourceHeight);
-    gardenBackground.scale.set(coverScale);
-    gardenBackground.x = (width - sourceWidth * coverScale) / 2;
-    gardenBackground.y = (height - sourceHeight * coverScale) / 2;
-    gardenBackground.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     this.gardenLayer.addChildAt(gardenBackground, 0);
-
-    const gardenSurface = new PIXI.Graphics();
-    gardenSurface.beginFill(GARDEN_CONFIG.woodDark, 0);
-    gardenSurface.drawRoundedRect(
-      this.gardenBounds.x,
-      this.gardenBounds.y,
-      this.gardenBounds.width,
-      this.gardenBounds.height,
-      18
-    );
-    gardenSurface.endFill();
-    gardenSurface.beginFill(GARDEN_CONFIG.sand, 0);
-    gardenSurface.drawRoundedRect(
-      this.gardenBounds.x + 3,
-      this.gardenBounds.y + 3,
-      this.gardenBounds.width - 6,
-      this.gardenBounds.height - 6,
-      15
-    );
-    gardenSurface.endFill();
-    const sandGlow = new PIXI.Graphics();
-    sandGlow.beginFill(palette.sandInset, 0.16);
-    sandGlow.drawEllipse(
-      this.gardenBounds.x + this.gardenBounds.width * 0.42,
-      this.gardenBounds.y + this.gardenBounds.height * 0.38,
-      this.gardenBounds.width * 0.38,
-      this.gardenBounds.height * 0.45
-    );
-    sandGlow.endFill();
-    gardenArtwork.addChild(sandGlow);
-
-    gardenArtwork.addChild(gardenSurface);
-
     this.rebuildPatternTexture(gardenArtwork);
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
@@ -722,7 +649,7 @@ export class GardenRenderer {
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
       height,
-      resolution: 1
+      resolution: Math.min(2, Math.max(1.5, this.app.renderer.resolution))
     });
     this.gardenTexture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     this.gardenTextureSprite = new PIXI.Sprite(this.gardenTexture);
@@ -733,154 +660,58 @@ export class GardenRenderer {
   }
 
   drawInitialRakeLines(graphics) {
-    const startX = this.gardenBounds.x + PIXEL_SIZE * 3;
-    const endX = this.gardenBounds.x + this.gardenBounds.width - PIXEL_SIZE * 3;
-    const sampleCount = Math.max(
-      1,
-      Math.floor((endX - startX) / PIXEL_SIZE)
-    );
-    const groupSpacing = LINE_SPACING * 4;
-    const firstBaseY =
-      this.gardenBounds.y + groupSpacing + LINE_SPACING * 1.5;
-    const lastBaseY =
-      this.gardenBounds.y + this.gardenBounds.height - groupSpacing;
-    const baseLines = [];
-    for (
-      let baseY = firstBaseY;
-      baseY <= lastBaseY;
-      baseY += groupSpacing
-    ) {
-      const points = [];
-      for (let sample = 0; sample <= sampleCount; sample += 1) {
-        const progress = sample / sampleCount;
-        const x = startX + sample * PIXEL_SIZE;
-        const y =
-          baseY +
-          Math.sin(progress * Math.PI * 3.2 + baseY * 0.008) * PIXEL_SIZE * 0.7 +
-          Math.sin(progress * Math.PI * 1.15) * PIXEL_SIZE * 0.4;
-        points.push({ x, y });
+    const {width, height, y} = this.gardenBounds;
+    const stones = this.state.decorations.filter(d => d.type === "stone");
+    const scale = Math.min(width,height);
+    graphics.lineStyle(1.3, GARDEN_CONFIG.initialSandLine, 0.92);
+    const rings = stones.map(stone => ({
+      x: stone.x*width, y: stone.y*height+scale*.028*stone.size,
+      radius: scale*.081*stone.size
+    }));
+    for (const rock of rings) {
+      for (let i=1; i<=3; i++) {
+        const r = rock.radius+i*LINE_SPACING;
+        graphics.drawEllipse(rock.x,y+rock.y,r,r*.51);
       }
-      baseLines.push(points);
     }
-
-    for (const baseLine of baseLines) {
-      for (const toothOffset of RAKE_TOOTH_OFFSETS) {
-        const offsetPoints = createOffsetPath(
-          baseLine,
-          toothOffset * LINE_SPACING,
-          false
-        );
-        graphics.lineStyle(LINE_WIDTH, GARDEN_CONFIG.initialSandLine, SAND_LINE_ALPHA);
-        graphics.moveTo(offsetPoints[0].x, offsetPoints[0].y);
-        for (const point of offsetPoints) {
-          const y = Math.max(
-            this.gardenBounds.y + PIXEL_SIZE * 2,
-            Math.min(
-              this.gardenBounds.y +
-                this.gardenBounds.height -
-                PIXEL_SIZE * 3,
-              point.y
-            )
-          );
-          graphics.lineTo(point.x, y);
+    // Leave the concentric grooves clear of the flowing lines.
+    for (let base = -30; base < height+32; base += LINE_SPACING) {
+      let drawing = false;
+      for (let x = -4; x <= width+4; x+=2) {
+        const t = x / width;
+        let v = base + scale*(0.047*Math.sin(5*t+base/135)+0.017*Math.cos(9*t-base/115));
+        for (const stone of stones) {
+          const r = scale*0.075*stone.size;
+          const dx = (x-stone.x*width)/(r*1.8);
+          const dy = (v-stone.y*height)/r;
+          v += r*1.25*dy*Math.exp(-dx*dx-dy*dy*.65);
         }
+        if (rings.some(rock => Math.hypot(x-rock.x,(v-rock.y)/.51) < rock.radius+3.6*LINE_SPACING)) {
+          drawing = false;
+          continue;
+        }
+        if (drawing) graphics.lineTo(x,y+v);
+        else graphics.moveTo(x,y+v);
+        drawing = true;
       }
     }
   }
 
   drawDecorations(container) {
-    const graphics = new PIXI.Graphics();
-    const scale = Math.min(
-      this.gardenBounds.width,
-      this.gardenBounds.height
-    );
-    for (const decoration of this.state.decorations ?? []) {
-      const position = this.getCanvasPosition({
-        x: decoration.x,
-        y: decoration.y
-      });
-      const baseSize = scale * 0.055 * decoration.size;
-      if (decoration.type === "stone") {
-        const stone = {
-          x: position.x,
-          y: position.y,
-          radiusX: baseSize,
-          radiusY: baseSize * 0.68,
-          color: OBJECT_TYPES.stone.colors[decoration.variant % 4]
-        };
-        drawSmoothStone(graphics, stone);
-        continue;
-      }
-
-      if (decoration.type === "moss") {
-        graphics.beginFill(OBJECT_TYPES.moss.colors[decoration.variant % 2], 0.82);
-        graphics.drawEllipse(position.x, position.y, baseSize * 0.9, baseSize * 0.38);
-        graphics.endFill();
-        continue;
-      }
-
-      if (decoration.type === "lantern") {
-        graphics.beginFill(0x7f8378);
-        graphics.drawRect(position.x - baseSize * 0.42, position.y - baseSize * 0.18,
-          baseSize * 0.84, baseSize * 0.52);
-        graphics.endFill();
-        graphics.beginFill(GARDEN_CONFIG.roof);
-        graphics.drawPolygon([
-          position.x - baseSize * 0.58, position.y - baseSize * 0.18,
-          position.x, position.y - baseSize * 0.48,
-          position.x + baseSize * 0.58, position.y - baseSize * 0.18
-        ]);
-        graphics.endFill();
-        graphics.beginFill(palette.stoneDark);
-        graphics.drawRect(position.x - baseSize * 0.12, position.y + baseSize * 0.34,
-          baseSize * 0.24, baseSize * 0.32);
-        graphics.endFill();
-        continue;
-      }
-
-      const points =
-        decoration.type === "maple"
-          ? [
-            [0, -1], [0.28, -0.5], [0.72, -0.68], [0.62, -0.18],
-            [1, 0], [0.5, 0.22], [0.58, 0.72], [0.12, 0.48],
-            [0, 1], [-0.12, 0.48], [-0.58, 0.72], [-0.5, 0.22],
-            [-1, 0], [-0.62, -0.18], [-0.72, -0.68], [-0.28, -0.5]
-          ]
-          : decoration.type === "ginkgo"
-            ? [
-              [-0.9, 0.42], [-0.72, -0.18], [-0.38, -0.66],
-              [0.05, -0.86], [0.42, -0.62], [0.84, -0.18],
-              [0.96, 0.36], [0.48, 0.32], [0, 0.52],
-              [-0.48, 0.32]
-            ]
-            : [
-              [-0.18, -0.9], [0.18, -0.72], [0.62, -0.62],
-              [0.82, -0.18], [0.58, 0.18], [0.18, 0.82],
-              [-0.18, 0.62], [-0.72, 0.28], [-0.64, -0.18]
-            ];
-      const color =
-        OBJECT_TYPES[decoration.type].colors[
-          decoration.variant % OBJECT_TYPES[decoration.type].colors.length
-        ];
-      const rotated = points.map(([x, y]) => {
-        const angle = decoration.rotation ?? 0;
-        const localX = x * baseSize;
-        const localY = y * baseSize;
-        return [
-          snap(position.x + localX * Math.cos(angle) - localY * Math.sin(angle)),
-          snap(position.y + localX * Math.sin(angle) + localY * Math.cos(angle))
-        ];
-      });
-      drawPixelPolygon(graphics, rotated, color, 0.92);
+    const scale = Math.min(this.gardenBounds.width, this.gardenBounds.height);
+    for (const item of this.state.decorations) {
+      const pos = this.getCanvasPosition(item);
+      const rigid = ["stone","lantern"].includes(item.type);
+      const radius = scale * (item.type === "stone" ? .081 : .052) * item.size;
+      itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
     }
-    container.addChild(graphics);
   }
 
   rebuildPatternTexture(gardenArtwork) {
     this.patternTexture = PIXI.RenderTexture.create({
       width: this.app.renderer.screen.width,
       height: this.app.renderer.screen.height,
-      resolution: 1
+      resolution: Math.min(2, Math.max(1.5, this.app.renderer.resolution))
     });
     const patternSprite = new PIXI.Sprite(this.patternTexture);
     patternSprite.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
