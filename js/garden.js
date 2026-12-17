@@ -671,91 +671,19 @@ export class GardenRenderer {
     this.gardenLayer = new PIXI.Container();
     this.gardenLayer.addChild(gardenMask, gardenArtwork);
 
-    const landscape = new PIXI.Graphics();
-    landscape.beginFill(GARDEN_CONFIG.sky);
-    landscape.drawRect(0, 0, width, height);
-    landscape.endFill();
-
-    const cloudY = 72;
-    landscape.beginFill(0xffffff, 0.78);
-    landscape.drawEllipse(width * 0.22, cloudY, 42, 10);
-    landscape.drawEllipse(width * 0.29, cloudY - 5, 32, 12);
-    landscape.drawEllipse(width * 0.74, cloudY - 18, 48, 11);
-    landscape.drawEllipse(width * 0.82, cloudY - 20, 30, 10);
-    landscape.endFill();
-
-    landscape.beginFill(GARDEN_CONFIG.mountainFar);
-    landscape.drawPolygon([
-      0, top - 75,
-      width * 0.18, top - 145,
-      width * 0.34, top - 78,
-      width * 0.52, top - 160,
-      width * 0.72, top - 82,
-      width, top - 150,
-      width, top + 20,
-      0, top + 20
-    ]);
-    landscape.endFill();
-
-    landscape.beginFill(GARDEN_CONFIG.mountainNear);
-    landscape.drawPolygon([
-      0, top - 18,
-      width * 0.13, top - 82,
-      width * 0.28, top - 22,
-      width * 0.43, top - 92,
-      width * 0.58, top - 26,
-      width * 0.78, top - 86,
-      width, top - 24,
-      width, top + 50,
-      0, top + 50
-    ]);
-    landscape.endFill();
-
-    landscape.beginFill(0x86a66f);
-    landscape.drawRect(0, top - 34, width, this.gardenBounds.y - (top - 34) + 34);
-    landscape.endFill();
-
-    const wallY = top - 18;
-    landscape.beginFill(GARDEN_CONFIG.wall);
-    landscape.drawRect(width * 0.56, wallY - 8, width * 0.39, 34);
-    landscape.endFill();
-    landscape.lineStyle(3, GARDEN_CONFIG.woodDark);
-    landscape.moveTo(width * 0.58, wallY + 26).lineTo(width * 0.94, wallY + 26);
-
-    const templeX = width * 0.62;
-    const templeY = wallY - 54;
-    landscape.beginFill(GARDEN_CONFIG.wood);
-    landscape.drawRect(templeX + 12, templeY + 42, 104, 42);
-    landscape.endFill();
-    landscape.beginFill(GARDEN_CONFIG.roof);
-    landscape.drawPolygon([
-      templeX - 10, templeY + 38,
-      templeX + 64, templeY,
-      templeX + 138, templeY + 38
-    ]);
-    landscape.endFill();
-    landscape.beginFill(GARDEN_CONFIG.woodDark);
-    for (let i = 0; i < 3; i += 1) {
-      landscape.drawRect(templeX + 26 + i * 34, templeY + 46, 5, 34);
-    }
-    landscape.endFill();
-    landscape.beginFill(GARDEN_CONFIG.woodDark);
-    landscape.drawRect(templeX + 18, templeY + 82, 92, 7);
-    landscape.endFill();
-
-    landscape.beginFill(GARDEN_CONFIG.pineDark);
-    landscape.drawEllipse(width * 0.18, wallY - 20, 38, 18);
-    landscape.beginFill(GARDEN_CONFIG.pine);
-    landscape.drawEllipse(width * 0.15, wallY - 38, 28, 12);
-    landscape.drawEllipse(width * 0.21, wallY - 50, 24, 11);
-    landscape.endFill();
-    landscape.lineStyle(7, GARDEN_CONFIG.woodDark);
-    landscape.moveTo(width * 0.18, wallY - 26).lineTo(width * 0.18, wallY + 24);
-
-    this.gardenLayer.addChildAt(landscape, 0);
+    const gardenBackground = PIXI.Sprite.from("./assets/garden-day.png");
+    gardenBackground.eventMode = "none";
+    const sourceWidth = gardenBackground.texture.width || 1179;
+    const sourceHeight = gardenBackground.texture.height || 2556;
+    const coverScale = Math.max(width / sourceWidth, height / sourceHeight);
+    gardenBackground.scale.set(coverScale);
+    gardenBackground.x = (width - sourceWidth * coverScale) / 2;
+    gardenBackground.y = (height - sourceHeight * coverScale) / 2;
+    gardenBackground.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
+    this.gardenLayer.addChildAt(gardenBackground, 0);
 
     const gardenSurface = new PIXI.Graphics();
-    gardenSurface.beginFill(GARDEN_CONFIG.woodDark);
+    gardenSurface.beginFill(GARDEN_CONFIG.woodDark, 0);
     gardenSurface.drawRoundedRect(
       this.gardenBounds.x,
       this.gardenBounds.y,
@@ -764,7 +692,7 @@ export class GardenRenderer {
       18
     );
     gardenSurface.endFill();
-    gardenSurface.beginFill(GARDEN_CONFIG.sand);
+    gardenSurface.beginFill(GARDEN_CONFIG.sand, 0);
     gardenSurface.drawRoundedRect(
       this.gardenBounds.x + 3,
       this.gardenBounds.y + 3,
