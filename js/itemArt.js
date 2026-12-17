@@ -1,14 +1,29 @@
-// All item silhouettes use a 100-unit square, centered at the placement point.
+import { DECORATION_GEOMETRY } from "./config.js";
+
+// All item silhouettes use a 100-unit square. Lanterns are anchored at the ground.
 export function itemArt(parent, type, x, y, radius, angle = 0, shadow = false) {
   const g = new PIXI.Graphics();
-  g.position.set(x, y);
-  g.scale.set(radius / 50);
-  g.rotation = angle;
+  if (type === "lantern") {
+    const baseScale = radius / 50;
+    g.position.set(
+      x,
+      y - 43 * baseScale * DECORATION_GEOMETRY.lanternHeightScale
+    );
+    g.scale.set(
+      baseScale * DECORATION_GEOMETRY.lanternWidthScale,
+      baseScale * DECORATION_GEOMETRY.lanternHeightScale
+    );
+    g.rotation = 0;
+  } else {
+    g.position.set(x, y);
+    g.scale.set(radius / 50);
+    g.rotation = angle;
+  }
   parent.addChild(g);
   const face = (color, ...points) => g.beginFill(color).drawPolygon(points).endFill();
   const oval = (color, x, y, w, h) => g.beginFill(color).drawEllipse(x,y,w,h).endFill();
   const turn = (a,u,v) => [Math.cos(a)*u-Math.sin(a)*v,Math.sin(a)*u+Math.cos(a)*v];
-  if (shadow) g.beginFill(0x735f4b,0.19).drawEllipse(8,type==="stone"?22:17,46,13).endFill();
+  if (shadow && type !== "lantern") g.beginFill(0x735f4b,0.19).drawEllipse(8,type==="stone"?22:17,46,13).endFill();
   if (type === "stone") {
     face(0x7788a4,-50,21,-32,-16,-3,-35,24,-34,47,12,4,29,-20,31);
     face(0xb7c5db,-32,-16,-3,-35,24,-34,-8,-5);
@@ -48,6 +63,7 @@ export function itemArt(parent, type, x, y, radius, angle = 0, shadow = false) {
       oval(0xb0cb54,u-3,v-5,r*.8,r*.42);
     }
   } else if(type==="lantern"){
+    oval(0x735f4b,0,43,38,9);
     face(0x687888,-33,43,-22,31,-10,28,-10,4,10,4,10,28,22,31,33,43);
     face(0xa6b4bd,-10,5,0,5,0,30,-22,31,-10,28);
     face(0x849199,-23,7,-23,-19,23,-19,23,7);
