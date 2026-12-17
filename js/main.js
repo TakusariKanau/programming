@@ -1,5 +1,6 @@
 import { dayKey, createNavigation } from "./navigation.js";
 import {
+  DEMO_MODE,
   palette,
   SUBJECTS,
   OBJECT_TYPES,
@@ -38,6 +39,13 @@ document.querySelector("#app").appendChild(app.view);
 
 const state = loadGarden();
 state.inventory ??= {};
+if (DEMO_MODE) {
+  state.regularInventory = state.inventory;
+  state.inventory = state.demoInventory ?? Object.fromEntries(
+    Object.keys(ITEM_TYPES).map(type => [type, 5])
+  );
+  saveGarden(state);
+}
 state.goalMinutes ??= REWARD_CONFIG.defaultGoalMinutes;
 state.dailyStudyMs ??= {};
 state.dailyGoalReached ??= {};
@@ -212,11 +220,13 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
       x: Math.max(0, Math.min(1, position.x)),
       y: Math.max(0, Math.min(1, position.y)),
       size: randomSize,
-      rotation:
-        (Math.random() - 0.5) * Math.PI * 0.35,
+      rotation: type === "moss" || type === "lantern"
+        ? 0
+        : (Math.random() - 0.5) * Math.PI * 0.35,
       variant: Math.floor(Math.random() * 1000)
     });
     state.startNotice = "";
+    state.selectedDecorationId = null;
     state.inventory[type] -= 1;
     if (state.inventory[type] <= 0) delete state.inventory[type];
     state.decorationSelection = null;
@@ -287,6 +297,7 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
   onStart: startTimer
 });
 
+await PIXI.Assets.load("./assets/garden-day.png");
 redraw();
 app.ticker.add(updateTimer);
 app.ticker.add(navigation.checkDate);

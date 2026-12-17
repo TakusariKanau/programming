@@ -1,9 +1,13 @@
+import { fitPattern } from "./widePattern.js";
+import { sandPlane, sandContours } from "./sandPlane.js";
+import { itemArt } from "./itemArt.js";
 import {
   palette,
   PIXEL_ART,
   DEFAULT_SUBJECT,
   PATTERN_CONFIG,
   GARDEN_CONFIG,
+  DECORATION_GEOMETRY,
   ROTATION_AXIS_STYLE,
   SAND_LINE_ALPHA,
   SAND_LINE_SPACING,
@@ -141,7 +145,7 @@ function createCenterline(parameters, origin, scale) {
       }
       case "flower": {
         const radius =
-          (0.23 + 0.1 * Math.cos(angle * parameters.petals)) *
+          (0.23 + (parameters.petalDepth ?? 0.1) * Math.cos(angle * parameters.petals)) *
             parameters.length +
           noise * 0.012;
         x = Math.cos(angle) * radius;
@@ -243,48 +247,6 @@ function drawPolyline(graphics, points, width, color, alpha) {
   }
 }
 
-function drawPixelPolygon(graphics, points, color, alpha = 1) {
-  graphics.beginFill(color, alpha);
-  graphics.drawPolygon(points.flat());
-  graphics.endFill();
-}
-
-function drawSmoothStone(graphics, stone) {
-  const { x, y, radiusX, radiusY, color } = stone;
-  graphics.beginFill(palette.stoneShadow, 0.35);
-  graphics.drawEllipse(x + radiusX * 0.08, y + radiusY * 0.16, radiusX * 1.02, radiusY * 0.82);
-  graphics.endFill();
-
-  graphics.beginFill(color);
-  graphics.drawEllipse(x, y, radiusX, radiusY);
-  graphics.endFill();
-
-  graphics.beginFill(palette.stoneMid, 0.34);
-  graphics.drawEllipse(
-    x - radiusX * 0.18,
-    y - radiusY * 0.18,
-    radiusX * 0.72,
-    radiusY * 0.58
-  );
-  graphics.endFill();
-
-  graphics.beginFill(palette.stoneLight, 0.48);
-  graphics.drawEllipse(
-    x - radiusX * 0.25,
-    y - radiusY * 0.38,
-    radiusX * 0.42,
-    radiusY * 0.18
-  );
-  graphics.endFill();
-}
-
-function getStonePoints(stone, shape, offsetX = 0, offsetY = 0) {
-  return shape.map(([x, y]) => [
-    stone.x + offsetX + x * stone.radiusX,
-    stone.y + offsetY + y * stone.radiusY
-  ]);
-}
-
 function drawPixelLine(
   graphics,
   start,
@@ -374,19 +336,20 @@ export class GardenRenderer {
         return;
       }
 
+      if (this.state.decorationSelection) {
+        this.draggedDecorationId = null;
+        this.callbacks.onDecorationPlaced({
+          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
+          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
+        });
+        return;
+      }
+
       const hitDecoration = this.getDecorationAtPoint(point);
       if (hitDecoration) {
         this.draggedDecorationId = hitDecoration.id;
         this.selectedDecorationId = hitDecoration.id;
         this.callbacks.onDecorationSelected(hitDecoration.id);
-        return;
-      }
-
-      if (this.state.decorationSelection) {
-        this.callbacks.onDecorationPlaced({
-          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
-          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
-        });
         return;
       }
 
@@ -449,7 +412,33 @@ export class GardenRenderer {
         x: decoration.x,
         y: decoration.y
       });
-      const radius = scale * 0.055 * decoration.size;
+      const depthScale = this.plane.scale(position.y);
+      if (decoration.type === "lantern") {
+        const stoneRadius =
+          scale * DECORATION_GEOMETRY.stoneRadiusFactor *
+          decoration.size * depthScale;
+        const halfWidth =
+          stoneRadius * 44 / 50 *
+          DECORATION_GEOMETRY.lanternWidthScale *
+          DECORATION_GEOMETRY.lanternHitWidthScale;
+        const visualHeight =
+          stoneRadius * 83 / 50 *
+          DECORATION_GEOMETRY.lanternHeightScale;
+        const topY = position.y - visualHeight;
+        const dx = point.x - position.x;
+        if (
+          dx >= -halfWidth &&
+          dx <= halfWidth &&
+          point.y >= topY &&
+          point.y <= position.y
+        ) {
+          return decoration;
+        }
+        continue;
+      }
+      const radius = scale * (decoration.type === "stone"
+        ? DECORATION_GEOMETRY.stoneRadiusFactor
+        : .055) * decoration.size * depthScale;
       if (Math.hypot(point.x - position.x, point.y - position.y) <= radius) {
         return decoration;
       }
@@ -473,35 +462,29 @@ export class GardenRenderer {
 
     const parameters = timer.patternParameters;
     const closed = isClosedPattern(parameters.type);
-    const centerline = createCenterline(
-      parameters,
-      this.getCanvasPosition(timer.axisPosition),
-      getPatternScale(timer, this.gardenBounds)
-    );
-    const totalWidth = (PATTERN_CONFIG.rakeToothCount - 1) * LINE_SPACING;
-    const lines = RAKE_TOOTH_OFFSETS.map((toothOffset) => {
-      const offset = toothOffset * LINE_SPACING;
-      return createOffsetPath(centerline, offset, closed);
-    });
+    const bounds = this.gardenBounds;
+    const spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
+    const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
+    const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
+    const shape = timer.widePattern && openSweep
+      ? {...parameters,direction:0.32*Math.sin(parameters.direction)} : parameters;
+    const motif = timer.widePattern && shape.type === "flower"
+      ? {...shape,petalDepth:.066} : shape;
+    const raw = createCenterline(motif,origin,timer.widePattern
+      ? Math.min(bounds.width,bounds.height)*.88 : getPatternScale(timer,bounds));
+    const projected = raw.map(this.plane.project);
+    const centerline = timer.widePattern
+      ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing) : projected;
+    const offset = n => timer.widePattern
+      ? createOffsetPath(centerline,n*spacing,closed)
+      : createOffsetPath(raw,n*spacing,closed).map(this.plane.project);
     const geometry = {
-      centerline,
-      lines,
-      closed,
-      totalWidth,
-      width: this.gardenBounds.width,
-      height: this.gardenBounds.height
+      centerline, edges: [-2,2].map(offset),
+      lines: RAKE_TOOTH_OFFSETS.map(offset), closed,
+      width: bounds.width, height: bounds.height
     };
     this.patternGeometryCache.set(timer, geometry);
     return geometry;
-  }
-
-  getPathTangent(points, progress, closed) {
-    const before = pointAtProgress(points, Math.max(0, progress - 0.005), closed);
-    const after = pointAtProgress(points, Math.min(1, progress + 0.005), closed);
-    const x = after.x - before.x;
-    const y = after.y - before.y;
-    const length = Math.hypot(x, y) || 1;
-    return { x: x / length, y: y / length };
   }
 
   renderPatternOperation(timer, fromProgress, toProgress) {
@@ -518,27 +501,14 @@ export class GardenRenderer {
       return;
     }
     const subject = SUBJECTS[timer.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT];
-    const centerSegment = getPathSegment(
-      geometry.centerline,
-      fromProgress,
-      toProgress,
-      geometry.closed
-    );
-    this.patternEraseGraphic.clear();
-    this.patternEraseGraphic.lineStyle(
-      Math.max(LINE_WIDTH, geometry.totalWidth + LINE_SPACING),
-      0xffffff,
-      1
-    );
-    this.patternEraseGraphic.moveTo(
-      snap(centerSegment[0].x),
-      snap(centerSegment[0].y)
-    );
-    for (let index = 1; index < centerSegment.length; index += 1) {
-      this.patternEraseGraphic.lineTo(
-        snap(centerSegment[index].x),
-        snap(centerSegment[index].y)
-      );
+    // Erase only the projected strip actually swept by the four teeth.
+    const [left,right] = geometry.edges.map(path =>
+      getPathSegment(path,fromProgress,toProgress,geometry.closed));
+    const erase = this.patternEraseGraphic;
+    erase.clear();
+    for(let i=1;i<left.length;i++){
+      const a=left[i-1], b=left[i], c=right[i], d=right[i-1];
+      erase.beginFill(0xffffff).drawPolygon([a.x,a.y,b.x,b.y,c.x,c.y,d.x,d.y]).endFill();
     }
 
     this.patternRakeGraphic.clear();
@@ -546,7 +516,7 @@ export class GardenRenderer {
       drawPolyline(
         this.patternRakeGraphic,
         getPathSegment(line, fromProgress, toProgress, geometry.closed),
-        LINE_WIDTH,
+        timer.widePattern ? 1.8 : LINE_WIDTH,
         subject.patternColor,
         SAND_LINE_ALPHA
       );
@@ -567,16 +537,15 @@ export class GardenRenderer {
           timerState.progress,
           geometry.closed
         );
-        this.drawRakeTool(
-          position,
-          this.getPathTangent(
-            geometry.centerline,
-            timerState.progress,
-            geometry.closed
-          ),
-          geometry.totalWidth + LINE_SPACING,
-          timerState.subjectId
-        );
+        const teeth = geometry.lines.map(path =>
+          pointAtProgress(path,timerState.progress,geometry.closed));
+        const color = (SUBJECTS[timerState.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT]).axisColor;
+        const g = this.axisGraphic;
+        g.clear();
+        drawPolyline(g,teeth,1.7,color,ROTATION_AXIS_STYLE.opacity);
+        g.lineStyle(0).beginFill(color,ROTATION_AXIS_STYLE.opacity);
+        for(const tooth of teeth) g.drawCircle(tooth.x,tooth.y,2*this.plane.scale(position.y));
+        g.endFill();
       }
     } else if (axisPosition) {
       const position = this.getCanvasPosition(axisPosition);
@@ -642,10 +611,20 @@ export class GardenRenderer {
 
     const width = this.app.renderer.screen.width;
     const height = this.app.renderer.screen.height;
-    const margin = Math.min(18, width * 0.03);
-    const gardenWidth = Math.max(PIXEL_SIZE, width - margin * 2);
-    const top = Math.round(height * 0.28);
-    const bottom = Math.round(height - 86);
+    const gardenBackground = PIXI.Sprite.from("./assets/garden-day.png");
+    gardenBackground.eventMode = "none";
+    const sourceWidth = gardenBackground.texture.width || 1179;
+    const sourceHeight = gardenBackground.texture.height || 2556;
+    const coverScale = Math.max(width / sourceWidth, height / sourceHeight);
+    gardenBackground.scale.set(coverScale);
+    gardenBackground.x = (width - sourceWidth * coverScale) / 2;
+    gardenBackground.y = (height - sourceHeight * coverScale) / 2;
+    gardenBackground.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
+    // The lowest foliage in garden-day.png ends at 44.6% of image height.
+    const margin = 0;
+    const gardenWidth = width;
+    const top = Math.max(62, Math.ceil(gardenBackground.y + gardenBackground.height * 0.45));
+    const bottom = height - this.state.tabHeight;
     this.gardenBounds = {
       x: margin,
       y: top,
@@ -653,6 +632,7 @@ export class GardenRenderer {
       height: Math.max(PIXEL_SIZE, bottom - top)
     };
 
+    this.plane = sandPlane(this.gardenBounds);
     this.app.stage.hitArea = new PIXI.Rectangle(0, 0, width, height);
     const gardenMask = new PIXI.Graphics();
     gardenMask.beginFill(0xffffff);
@@ -671,49 +651,7 @@ export class GardenRenderer {
     this.gardenLayer = new PIXI.Container();
     this.gardenLayer.addChild(gardenMask, gardenArtwork);
 
-    const gardenBackground = PIXI.Sprite.from("./assets/garden-day.png");
-    gardenBackground.eventMode = "none";
-    const sourceWidth = gardenBackground.texture.width || 1179;
-    const sourceHeight = gardenBackground.texture.height || 2556;
-    const coverScale = Math.max(width / sourceWidth, height / sourceHeight);
-    gardenBackground.scale.set(coverScale);
-    gardenBackground.x = (width - sourceWidth * coverScale) / 2;
-    gardenBackground.y = (height - sourceHeight * coverScale) / 2;
-    gardenBackground.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     this.gardenLayer.addChildAt(gardenBackground, 0);
-
-    const gardenSurface = new PIXI.Graphics();
-    gardenSurface.beginFill(GARDEN_CONFIG.woodDark, 0);
-    gardenSurface.drawRoundedRect(
-      this.gardenBounds.x,
-      this.gardenBounds.y,
-      this.gardenBounds.width,
-      this.gardenBounds.height,
-      18
-    );
-    gardenSurface.endFill();
-    gardenSurface.beginFill(GARDEN_CONFIG.sand, 0);
-    gardenSurface.drawRoundedRect(
-      this.gardenBounds.x + 3,
-      this.gardenBounds.y + 3,
-      this.gardenBounds.width - 6,
-      this.gardenBounds.height - 6,
-      15
-    );
-    gardenSurface.endFill();
-    const sandGlow = new PIXI.Graphics();
-    sandGlow.beginFill(palette.sandInset, 0.16);
-    sandGlow.drawEllipse(
-      this.gardenBounds.x + this.gardenBounds.width * 0.42,
-      this.gardenBounds.y + this.gardenBounds.height * 0.38,
-      this.gardenBounds.width * 0.38,
-      this.gardenBounds.height * 0.45
-    );
-    sandGlow.endFill();
-    gardenArtwork.addChild(sandGlow);
-
-    gardenArtwork.addChild(gardenSurface);
-
     this.rebuildPatternTexture(gardenArtwork);
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
@@ -722,7 +660,7 @@ export class GardenRenderer {
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
       height,
-      resolution: 1
+      resolution: Math.min(2, Math.max(1.5, this.app.renderer.resolution))
     });
     this.gardenTexture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;
     this.gardenTextureSprite = new PIXI.Sprite(this.gardenTexture);
@@ -733,154 +671,53 @@ export class GardenRenderer {
   }
 
   drawInitialRakeLines(graphics) {
-    const startX = this.gardenBounds.x + PIXEL_SIZE * 3;
-    const endX = this.gardenBounds.x + this.gardenBounds.width - PIXEL_SIZE * 3;
-    const sampleCount = Math.max(
-      1,
-      Math.floor((endX - startX) / PIXEL_SIZE)
-    );
-    const groupSpacing = LINE_SPACING * 4;
-    const firstBaseY =
-      this.gardenBounds.y + groupSpacing + LINE_SPACING * 1.5;
-    const lastBaseY =
-      this.gardenBounds.y + this.gardenBounds.height - groupSpacing;
-    const baseLines = [];
-    for (
-      let baseY = firstBaseY;
-      baseY <= lastBaseY;
-      baseY += groupSpacing
-    ) {
-      const points = [];
-      for (let sample = 0; sample <= sampleCount; sample += 1) {
-        const progress = sample / sampleCount;
-        const x = startX + sample * PIXEL_SIZE;
-        const y =
-          baseY +
-          Math.sin(progress * Math.PI * 3.2 + baseY * 0.008) * PIXEL_SIZE * 0.7 +
-          Math.sin(progress * Math.PI * 1.15) * PIXEL_SIZE * 0.4;
-        points.push({ x, y });
+    const {width,height} = this.gardenBounds;
+    const scale = Math.min(width,height);
+    const rocks = this.state.decorations.filter(item =>
+      item.type === "stone" || item.type === "lantern"
+    ).map(item=>{
+      const pos = this.getCanvasPosition(item);
+      if (item.type === "lantern") {
+        const stoneRadius =
+          scale * DECORATION_GEOMETRY.stoneRadiusFactor *
+          item.size * this.plane.scale(pos.y);
+        const rx =
+          stoneRadius *
+          DECORATION_GEOMETRY.lanternSandPedestalWidthFactor *
+          DECORATION_GEOMETRY.lanternWidthScale;
+        const ry = rx * DECORATION_GEOMETRY.lanternSandPedestalDepthFactor;
+        const center = this.plane.ground({ x: pos.x, y: pos.y });
+        return { ...center, rx, ry };
       }
-      baseLines.push(points);
-    }
-
-    for (const baseLine of baseLines) {
-      for (const toothOffset of RAKE_TOOTH_OFFSETS) {
-        const offsetPoints = createOffsetPath(
-          baseLine,
-          toothOffset * LINE_SPACING,
-          false
-        );
-        graphics.lineStyle(LINE_WIDTH, GARDEN_CONFIG.initialSandLine, SAND_LINE_ALPHA);
-        graphics.moveTo(offsetPoints[0].x, offsetPoints[0].y);
-        for (const point of offsetPoints) {
-          const y = Math.max(
-            this.gardenBounds.y + PIXEL_SIZE * 2,
-            Math.min(
-              this.gardenBounds.y +
-                this.gardenBounds.height -
-                PIXEL_SIZE * 3,
-              point.y
-            )
-          );
-          graphics.lineTo(point.x, y);
-        }
-      }
-    }
+      const r = scale * DECORATION_GEOMETRY.stoneRadiusFactor * item.size;
+      const center = this.plane.ground({x:pos.x,y:pos.y+.36*r*this.plane.scale(pos.y)});
+      return {...center,rx:r*.94,ry:r*.94};
+    });
+    sandContours(this.gardenBounds,this.plane,rocks,LINE_SPACING*1.38,points=>{
+      const thickness = 1.12*SAND_LINE_WIDTH*this.plane.scale(points[0].y);
+      drawPolyline(graphics,points,thickness,GARDEN_CONFIG.initialSandLine,.94);
+    });
   }
 
   drawDecorations(container) {
-    const graphics = new PIXI.Graphics();
-    const scale = Math.min(
-      this.gardenBounds.width,
-      this.gardenBounds.height
-    );
-    for (const decoration of this.state.decorations ?? []) {
-      const position = this.getCanvasPosition({
-        x: decoration.x,
-        y: decoration.y
-      });
-      const baseSize = scale * 0.055 * decoration.size;
-      if (decoration.type === "stone") {
-        const stone = {
-          x: position.x,
-          y: position.y,
-          radiusX: baseSize,
-          radiusY: baseSize * 0.68,
-          color: OBJECT_TYPES.stone.colors[decoration.variant % 4]
-        };
-        drawSmoothStone(graphics, stone);
-        continue;
-      }
-
-      if (decoration.type === "moss") {
-        graphics.beginFill(OBJECT_TYPES.moss.colors[decoration.variant % 2], 0.82);
-        graphics.drawEllipse(position.x, position.y, baseSize * 0.9, baseSize * 0.38);
-        graphics.endFill();
-        continue;
-      }
-
-      if (decoration.type === "lantern") {
-        graphics.beginFill(0x7f8378);
-        graphics.drawRect(position.x - baseSize * 0.42, position.y - baseSize * 0.18,
-          baseSize * 0.84, baseSize * 0.52);
-        graphics.endFill();
-        graphics.beginFill(GARDEN_CONFIG.roof);
-        graphics.drawPolygon([
-          position.x - baseSize * 0.58, position.y - baseSize * 0.18,
-          position.x, position.y - baseSize * 0.48,
-          position.x + baseSize * 0.58, position.y - baseSize * 0.18
-        ]);
-        graphics.endFill();
-        graphics.beginFill(palette.stoneDark);
-        graphics.drawRect(position.x - baseSize * 0.12, position.y + baseSize * 0.34,
-          baseSize * 0.24, baseSize * 0.32);
-        graphics.endFill();
-        continue;
-      }
-
-      const points =
-        decoration.type === "maple"
-          ? [
-            [0, -1], [0.28, -0.5], [0.72, -0.68], [0.62, -0.18],
-            [1, 0], [0.5, 0.22], [0.58, 0.72], [0.12, 0.48],
-            [0, 1], [-0.12, 0.48], [-0.58, 0.72], [-0.5, 0.22],
-            [-1, 0], [-0.62, -0.18], [-0.72, -0.68], [-0.28, -0.5]
-          ]
-          : decoration.type === "ginkgo"
-            ? [
-              [-0.9, 0.42], [-0.72, -0.18], [-0.38, -0.66],
-              [0.05, -0.86], [0.42, -0.62], [0.84, -0.18],
-              [0.96, 0.36], [0.48, 0.32], [0, 0.52],
-              [-0.48, 0.32]
-            ]
-            : [
-              [-0.18, -0.9], [0.18, -0.72], [0.62, -0.62],
-              [0.82, -0.18], [0.58, 0.18], [0.18, 0.82],
-              [-0.18, 0.62], [-0.72, 0.28], [-0.64, -0.18]
-            ];
-      const color =
-        OBJECT_TYPES[decoration.type].colors[
-          decoration.variant % OBJECT_TYPES[decoration.type].colors.length
-        ];
-      const rotated = points.map(([x, y]) => {
-        const angle = decoration.rotation ?? 0;
-        const localX = x * baseSize;
-        const localY = y * baseSize;
-        return [
-          snap(position.x + localX * Math.cos(angle) - localY * Math.sin(angle)),
-          snap(position.y + localX * Math.sin(angle) + localY * Math.cos(angle))
-        ];
-      });
-      drawPixelPolygon(graphics, rotated, color, 0.92);
+    const scale = Math.min(this.gardenBounds.width, this.gardenBounds.height);
+    for (const item of this.state.decorations) {
+      const pos = this.getCanvasPosition(item);
+      const rigid = ["stone","lantern","moss"].includes(item.type);
+      const radius = scale * (
+        item.type === "stone" || item.type === "lantern"
+          ? DECORATION_GEOMETRY.stoneRadiusFactor
+          : .052
+      ) * item.size * this.plane.scale(pos.y);
+      itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
     }
-    container.addChild(graphics);
   }
 
   rebuildPatternTexture(gardenArtwork) {
     this.patternTexture = PIXI.RenderTexture.create({
       width: this.app.renderer.screen.width,
       height: this.app.renderer.screen.height,
-      resolution: 1
+      resolution: Math.min(2, Math.max(1.5, this.app.renderer.resolution))
     });
     const patternSprite = new PIXI.Sprite(this.patternTexture);
     patternSprite.texture.baseTexture.scaleMode = PIXI.SCALE_MODES.LINEAR;

@@ -1,3 +1,4 @@
+import { itemArt } from "./itemArt.js";
 import {
   GARDEN_CONFIG,
   DEMO_MODE,
@@ -35,6 +36,9 @@ function sumTimers(timers) {
 
 export function createNavigation(app, state, stage, renderer, save, callbacks = {}) {
   let page = "garden";
+  let drawerFrame = 0;
+  let animateDrawer = false;
+  let clockLabel = null;
   let today = dayKey(new Date());
   let selectedDay = today;
   let month = new Date(`${today.slice(0, 7)}-01T12:00:00`);
@@ -96,25 +100,15 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function iconItem(container, x, y, scale = 1) {
-    const g = new Graphics();
-    g.beginFill(0xd9b27b);
-    g.drawRoundedRect(x - 16 * scale, y - 10 * scale, 32 * scale, 23 * scale, 5 * scale);
-    g.endFill();
-    g.lineStyle(2 * scale, GARDEN_CONFIG.woodDark);
-    g.moveTo(x - 16 * scale, y - 2 * scale).lineTo(x + 16 * scale, y - 2 * scale);
-    g.beginFill(GARDEN_CONFIG.accent);
-    g.drawPolygon([
-      x, y - 18 * scale,
-      x + 10 * scale, y - 8 * scale,
-      x - 10 * scale, y - 8 * scale
-    ]);
-    g.endFill();
-    container.addChild(g);
+    const g = box(container,x-15,y-7,30,19,0xc88e52,4);
+    g.beginFill(0xf1bc75).drawRoundedRect(x-15,y-12,30,11,4).endFill();
+    g.beginFill(0xffdd9c).drawRoundedRect(x-3,y-4,6,7,2).endFill();
+    g.beginFill(0x956435).drawCircle(x,y-1,1.25).endFill();
   }
 
   function iconTimer(container, x, y, scale = 1) {
     const g = new Graphics();
-    g.lineStyle(3 * scale, GARDEN_CONFIG.ink);
+    g.lineStyle(2.5 * scale, 0xfffaf1);
     g.drawCircle(x, y, 14 * scale);
     g.moveTo(x - 5 * scale, y - 18 * scale).lineTo(x + 5 * scale, y - 18 * scale);
     g.moveTo(x, y).lineTo(x + 7 * scale, y - 7 * scale);
@@ -122,32 +116,42 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     container.addChild(g);
   }
 
+  function navHeight() {
+    return 74 + (parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--safe-bottom")) || 0);
+  }
+
   function drawBottomNav(container, width, height) {
-    const bottomHeight = 74 + (parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--safe-bottom")) || 0);
+    const bottomHeight = navHeight();
     const bottomY = height - bottomHeight;
     box(container, 0, bottomY, width, bottomHeight, GARDEN_CONFIG.ui, 0, 0.94);
     const positions = [
       { id: "calendar", label: "カレンダー", icon: iconCalendar, scale: 0.75 },
       { id: "items", label: "アイテム", icon: iconItem, scale: 0.8 },
-      { id: "timer", label: "タイマー", icon: iconTimer, scale: 1.05 }
+      { id: "timer", label: "タイマー", icon: iconTimer, scale: 0.84 }
     ];
     positions.forEach((item, index) => {
       const centerX = width * (index + 0.5) / 3;
       const emphasized = item.id === "timer";
+      const active = emphasized || (item.id==="calendar" && page==="calendar") || (item.id==="items" && itemOpen);
       if (emphasized) {
-        box(container, centerX - 31, bottomY - 12, 62, 62, GARDEN_CONFIG.accent, 31);
+        box(container, centerX - 23, bottomY + 2, 46, 46, GARDEN_CONFIG.accent, 23);
       }
-      item.icon(container, centerX, bottomY + (emphasized ? 19 : 28), item.scale);
-      label(container, item.label, centerX, bottomY + 55, 12,
-        emphasized ? GARDEN_CONFIG.ink : GARDEN_CONFIG.secondaryInk);
+      item.icon(container, centerX, bottomY + 25, item.scale);
+      label(container, item.label, centerX, bottomY + 57, 13,
+        active ? 0xc65843 : GARDEN_CONFIG.ink, 0.5, true);
       hit(container, centerX - 48, bottomY - 4, 96, bottomHeight, () => {
         if (item.id === "calendar") {
-          page = "calendar";
+          page = page === "calendar" ? "garden" : "calendar";
+          animateDrawer = page === "calendar";
+          state.awaitingStartPosition = false;
+          state.decorationSelection = null;
+          state.startNotice = "";
           itemOpen = false;
           timerOpen = false;
           settingsOpen = false;
         } else if (item.id === "items") {
           page = "garden";
+          timerOpen = false;
           itemOpen = !itemOpen;
         } else {
           page = "garden";
@@ -160,9 +164,9 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function drawSettingsButton(container, width) {
-    const x = 24;
+    const x = 30;
     const y = 30;
-    box(container, x - 17, y - 17, 34, 34, GARDEN_CONFIG.ui, 17, 0.92);
+    box(container, x - 19, y - 19, 38, 38, GARDEN_CONFIG.ui, 19, 0.92);
     const g = new Graphics();
     g.lineStyle(2, GARDEN_CONFIG.ink);
     g.drawCircle(x, y, 9);
@@ -170,7 +174,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     for (let index = 0; index < 8; index += 1) {
       const angle = index * Math.PI / 4;
       g.moveTo(x + Math.cos(angle) * 11, y + Math.sin(angle) * 11);
-      g.lineTo(x + Math.cos(angle) * 15, y + Math.sin(angle) * 15);
+      g.lineTo(x + Math.cos(angle) * 13, y + Math.sin(angle) * 13);
     }
     container.addChild(g);
     hit(container, x - 24, y - 24, 48, 48, () => {
@@ -194,7 +198,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     icon.moveTo(x + 20, 30).lineTo(x + 25, 32);
     container.addChild(icon);
     const running = isTimerRunning(state);
-    label(container,
+    clockLabel = label(container,
       running ? formatRemainingTime(state.timerState).replace("残り ", "") : formatClock(ms),
       x + 86, 30, 16, GARDEN_CONFIG.ink, 0.5, true);
   }
@@ -214,7 +218,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     const popupWidth = Math.min(336, width - 32);
     const popupHeight = 382;
     const x = (width - popupWidth) / 2;
-    const y = Math.max(72, (height - popupHeight) / 2 - 20);
+    const y = Math.max(4, (height - navHeight() - popupHeight) / 2);
     drawBackdrop(container, width, height);
     box(container, x, y, popupWidth, popupHeight, GARDEN_CONFIG.ui, 24);
 
@@ -233,9 +237,15 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     const totalSeconds = DEMO_MODE === false
       ? setup.durationMinutes * 60
       : setup.durationMinutes;
-    const hour = 0;
-    const minute = DEMO_MODE ? 0 : Math.floor(totalSeconds / 60);
-    const second = DEMO_MODE ? totalSeconds : totalSeconds % 60;
+    const hour = Math.floor(totalSeconds/3600);
+    const minute = Math.floor(totalSeconds/60)%60;
+    const second = totalSeconds%60;
+    function setDuration(value) {
+      state.durationMinutes = Math.max(1,Math.min(TIMER_CONFIG.maximumDurationMinutes,value));
+      state.lastTimerSetup = {durationMinutes:state.durationMinutes,subjectId:state.selectedSubject};
+      save(state);
+      draw();
+    }
     const values = [
       { name: "時", value: hour, max: 23 },
       { name: "分", value: minute, max: 59 },
@@ -243,7 +253,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     ];
     const wheelY = y + 98;
     values.forEach((wheel, index) => {
-      const wheelX = x + 54 + index * (popupWidth - 108) / 3;
+      const wheelX = x + 54 + index * (popupWidth - 108) / 2;
       box(container, wheelX - 32, wheelY - 42, 64, 84, 0xeef1e8, 14, 0.9);
       box(container, wheelX - 32, wheelY - 14, 64, 28, GARDEN_CONFIG.sand, 8, 1);
       for (let offset = -1; offset <= 1; offset += 1) {
@@ -252,16 +262,35 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
           offset === 0 ? GARDEN_CONFIG.ink : GARDEN_CONFIG.secondaryInk, 0.5, offset === 0);
       }
       label(container, wheel.name, wheelX, wheelY + 57, 11, GARDEN_CONFIG.secondaryInk);
-      hit(container, wheelX - 32, wheelY - 42, 64, 84, () => {});
+      const wheelHit = hit(container, wheelX-32, wheelY-42,64,84,()=>{});
+      let down;
+      wheelHit.on("pointerdown", e=>{down=e.global.y;});
+      const finish = e=>{
+        if(down==null) return;
+        const dy=down-e.global.y;
+        const change=Math.abs(dy)>10 ? Math.round(dy/14) : Math.round((down-wheelY)/28);
+        down=null;
+        const unit=(DEMO_MODE?[3600,60,1]:[60,1,0])[index];
+        if(change && unit) setDuration(setup.durationMinutes+change*unit);
+      };
+      wheelHit.on("pointerup",finish).on("pointerupoutside",finish);
     });
 
-    let selectedSubject = setup.subjectId;
+    if(DEMO_MODE){
+      [5,10,25].forEach((seconds,index)=>{
+        const cx=width/2+(index-1)*76;
+        box(container,cx-32,y+168,64,26,totalSeconds===seconds?0xffd6bd:0xeeeade,13);
+        label(container,seconds+"秒",cx,y+181,13,GARDEN_CONFIG.ink);
+        hit(container,cx-32,y+163,64,34,()=>setDuration(seconds));
+      });
+    }
+    let selectedSubject = state.selectedSubject;
     label(container, "科目", x + 24, y + 194, 13, GARDEN_CONFIG.secondaryInk, 0);
     const subjectEntries = Object.entries(SUBJECTS);
     subjectEntries.forEach(([id, subject], index) => {
       const column = index % 3;
       const row = Math.floor(index / 3);
-      const subjectX = x + 34 + column * 92;
+      const subjectX = x + popupWidth*(column+.5)/3;
       const subjectY = y + 218 + row * 38;
       const selected = selectedSubject === id;
       box(container, subjectX - 42, subjectY - 15, 84, 30,
@@ -291,7 +320,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       draw();
     });
 
-    let dragStartY = null;
+
     app.view.onwheel = (event) => {
       event.preventDefault();
       const direction = event.deltaY > 0 ? 1 : -1;
@@ -307,8 +336,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function drawItemSheet(container, width, height) {
-    const sheetHeight = Math.max(170, height * 0.25);
-    const y = height - 74 - sheetHeight;
+    const sheetHeight = 162;
+    const y = height - navHeight() - sheetHeight;
     box(container, 0, y, width, sheetHeight, GARDEN_CONFIG.ui, 18, 0.98);
     label(container, "所持アイテム", 18, y + 24, 16, GARDEN_CONFIG.ink, 0, true);
     hit(container, width - 48, y + 4, 44, 44, () => {
@@ -323,23 +352,39 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       label(container, "目標達成でアイテムを獲得できます", width / 2, y + 94, 13, GARDEN_CONFIG.secondaryInk);
       return;
     }
-    const cardWidth = 82;
-    const gap = 10;
-    const startX = 18;
+    const gap = 5;
+    const cardWidth = Math.min(84,(width-20-4*gap)/5);
+    const startX = 10;
+    const strip = container.addChild(new Container());
+    const limit = Math.max(0, owned.length*(cardWidth+gap)+15-width);
+    let offset = 0, origin = 0, moved = false, pointer = null;
+    const scroll = value => { strip.x = Math.max(-limit,Math.min(0,value)); };
+    strip.eventMode = "static";
+    strip.on("pointerdown", e => {
+      pointer = e.pointerId;
+      moved = false;
+      origin = e.global.x;
+      offset = strip.x;
+    });
+    strip.on("pointerup", () => { pointer = null; });
+    strip.on("pointerupoutside", () => { pointer = null; });
+    strip.on("globalpointermove", e => {
+      if (pointer !== e.pointerId) return;
+      if (Math.abs(e.global.x-origin)>5) moved = true;
+      if(moved) scroll(offset+e.global.x-origin);
+    });
+    app.view.onwheel = e => { e.preventDefault(); scroll(strip.x-(e.deltaX || e.deltaY)); };
     owned.forEach(([id, item], index) => {
       const x = startX + index * (cardWidth + gap);
       const selected = state.decorationSelection === id;
-      box(container, x, y + 46, cardWidth, 105, selected ? 0xe8f0e8 : 0xf7f3ea, 14,
-        1);
-      const g = new Graphics();
-      g.beginFill(item.color);
-      g.drawCircle(x + cardWidth / 2, y + 78, 20);
-      g.endFill();
-      container.addChild(g);
-      label(container, item.label, x + cardWidth / 2, y + 112, 13, GARDEN_CONFIG.ink);
-      label(container, `×${state.inventory[id]}`, x + cardWidth / 2, y + 132, 12,
-        GARDEN_CONFIG.secondaryInk);
-      hit(container, x, y + 46, cardWidth, 105, () => {
+      const cx = x + cardWidth / 2;
+      const card = box(strip,x,y+46,cardWidth,103,selected ? 0xffedaf : 0xf9edda,15);
+      card.lineStyle(1.5,selected ? 0xffbf32 : 0xffffff).drawRoundedRect(x,y+46,cardWidth,103,15);
+      itemArt(strip,id,cx,y+76,Math.min(21,cardWidth*.36));
+      label(strip,item.label,cx,y+111,12,GARDEN_CONFIG.ink,0.5,true);
+      label(strip,"×"+state.inventory[id],cx,y+131,12,GARDEN_CONFIG.secondaryInk);
+      hit(strip,x,y+46,cardWidth,103,()=>{
+        if(moved) return;
         state.decorationSelection =
           state.decorationSelection === id ? null : id;
         state.awaitingStartPosition = false;
@@ -375,6 +420,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
 
     const left = 12;
     const col = (width - 24) / 7;
+    const rowH = Math.min(70,(height-291)/6);
     const firstDay = month.getDay();
     const daysInMonth = new Date(year, monthNumber + 1, 0).getDate();
     [..."日月火水木金土"].forEach((name, index) => {
@@ -386,7 +432,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       const key = dayKey(date);
       const index = firstDay + day - 1;
       const x = left + (index % 7 + 0.5) * col;
-      const y = 150 + Math.floor(index / 7) * 68;
+      const y = 139 + (Math.floor(index / 7)+.32) * rowH;
       if (key === today) {
         box(container, x - 18, y - 18, 36, 36, GARDEN_CONFIG.accent, 18);
       }
@@ -398,7 +444,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       if (state.dailyGoalReached[key] || ms >= state.goalMinutes * 60 * 1000) {
         box(container, x - 4, y + 27, 8, 8, GARDEN_CONFIG.accent, 4);
       }
-      hit(container, x - col / 2, y - 30, col, 62, () => {
+      hit(container, x - col / 2, y - .45*rowH, col, rowH, () => {
         selectedDay = key;
         page = "garden";
         draw();
@@ -413,8 +459,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     label(container, "科目別", 18, height - 82, 12, GARDEN_CONFIG.secondaryInk, 0);
     Object.entries(SUBJECTS).forEach(([id, subject], index) => {
       const ms = sumTimers(monthlyTimers.filter((timer) => timer.subjectId === id));
-      label(container, `${subject.label} ${formatClock(ms)}`, 18 + (index % 3) * 120,
-        height - 58 + Math.floor(index / 3) * 20, 10, GARDEN_CONFIG.ink, 0);
+      label(container, `${subject.label} ${formatClock(ms)}`, 10 + (index % 3) * (width-15)/3,
+        height - 58 + Math.floor(index / 3) * 20, 9, GARDEN_CONFIG.ink, 0);
     });
   }
 
@@ -466,11 +512,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     box(container, x, y, popupWidth, popupHeight, GARDEN_CONFIG.ui, 24);
     label(container, "本日の目標達成", width / 2, y + 32, 18, GARDEN_CONFIG.ink, 0.5, true);
     const item = ITEM_TYPES[reward];
-    const g = new Graphics();
-    g.beginFill(item.color);
-    g.drawCircle(width / 2, y + 105, 34);
-    g.endFill();
-    container.addChild(g);
+    itemArt(container,reward,width/2,y+103,38);
     label(container, `${item.label}を獲得しました！`, width / 2, y + 158, 16, GARDEN_CONFIG.ink);
     box(container, x + 42, y + 194, popupWidth - 84, 42, GARDEN_CONFIG.ink, 21);
     label(container, "受け取る", width / 2, y + 215, 15, GARDEN_CONFIG.ui, 0.5, true);
@@ -495,14 +537,15 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     }
     app.view.onwheel = null;
 
-    const gardenVisible = page === "garden";
-    stage.visible = gardenVisible;
-    if (gardenVisible) {
+    cancelAnimationFrame(drawerFrame);
+    clockLabel = null;
+    stage.visible = true;
+    {
       const garden = renderer();
       garden.state = {
         ...state,
         readOnly: selectedDay !== today,
-        tabHeight: 74,
+        tabHeight: navHeight(),
         timers: state.timers.filter((timer) => timerDay(timer) === selectedDay),
         decorations: state.decorations.filter((item) =>
           (item.day ?? today) === selectedDay),
@@ -512,27 +555,47 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       garden.draw();
     }
 
-    if (page === "calendar") {
-      drawCalendar(layer, width, height);
-    } else if (settingsOpen) {
-      drawSettings(layer, width, height);
+    stage.eventMode = page==="calendar" || itemOpen || timerOpen || settingsOpen ||
+      state.pendingReward || selectedDay!==today ? "none" : "static";
+    if (settingsOpen) {
+      drawSettings(layer,width,height);
       return;
-    } else if (gardenVisible) {
-      drawSettingsButton(layer, width);
-      drawStudyTotal(layer, width);
-      drawTimerNotice(layer, width);
-      drawBottomNav(layer, width, height);
-      if (itemOpen) drawItemSheet(layer, width, height);
-      if (timerOpen) drawTimerPopup(layer, width, height);
-      if (state.pendingReward) drawReward(layer, width, height);
     }
-
-    if (page === "calendar") drawBottomNav(layer, width, height);
+    drawSettingsButton(layer,width);
+    drawStudyTotal(layer,width);
+    drawTimerNotice(layer,width);
+    const available = height-navHeight();
+    if (page==="calendar") {
+      drawBackdrop(layer,width,available);
+      hit(layer,0,0,width,available,()=>{page="garden";draw();});
+      const drawer=layer.addChild(new Container());
+      const panelWidth=Math.min(430,Math.max(286,width*.88),width);
+      const scale=Math.min(1,available/610);
+      drawer.scale.set(scale);
+      const innerWidth=panelWidth/scale;
+      hit(drawer,0,0,innerWidth,available/scale,()=>{});
+      drawCalendar(drawer,innerWidth,available/scale);
+      if(animateDrawer){
+        animateDrawer=false;
+        const start=performance.now();
+        const slide=now=>{
+          const t=Math.min(1,Math.max(0,(now-start)/220));
+          drawer.x=-panelWidth*(1-t)**3;
+          if(t<1) drawerFrame=requestAnimationFrame(slide);
+        };
+        slide(start);
+      }
+    } else {
+      if (itemOpen) drawItemSheet(layer,width,height);
+      if (timerOpen) drawTimerPopup(layer,width,height);
+    }
+    drawBottomNav(layer,width,height);
+    if(state.pendingReward) drawReward(layer,width,height);
   }
 
   return {
     draw,
-    showingTimer: () => page === "garden" && !stage.visible === false,
+    showingTimer: () => selectedDay === timerDay(state.timerState),
     openReward: (type) => {
       state.pendingReward = type;
       rewardOpen = true;
@@ -543,6 +606,9 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       today = dayKey(new Date());
     },
     checkDate: () => {
+      if (clockLabel && isTimerRunning(state)) {
+        clockLabel.text = formatRemainingTime(state.timerState).replace("残り ", "");
+      }
       const now = dayKey(new Date());
       if (now !== today) {
         today = now;

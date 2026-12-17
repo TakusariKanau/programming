@@ -132,6 +132,15 @@ export const OBJECT_TYPES = Object.freeze({
   })
 });
 
+export const DECORATION_GEOMETRY = Object.freeze({
+  stoneRadiusFactor: 0.087,
+  lanternWidthScale: 0.993,
+  lanternHeightScale: 2.067,
+  lanternHitWidthScale: 1,
+  lanternSandPedestalWidthFactor: 0.69,
+  lanternSandPedestalDepthFactor: 0.38
+});
+
 export const PATTERN_CONFIG = Object.freeze({
   sampleCount: 192,
   rakeToothCount: RAKE_TOOTH_COUNT,

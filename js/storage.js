@@ -68,9 +68,8 @@ export function saveGarden(state) {
     goalMinutes: Number.isFinite(state.goalMinutes)
       ? state.goalMinutes
       : REWARD_CONFIG.defaultGoalMinutes,
-    inventory: state.inventory && typeof state.inventory === "object"
-      ? { ...state.inventory }
-      : {},
+    inventory: state.regularInventory ?? state.inventory ?? {},
+    demoInventory: state.regularInventory ? state.inventory : state.demoInventory,
     dailyStudyMs: state.dailyStudyMs && typeof state.dailyStudyMs === "object"
       ? { ...state.dailyStudyMs }
       : {},
@@ -123,6 +122,7 @@ export function saveGarden(state) {
       return {
         axisPosition: { ...timer.axisPosition },
         radius: timer.radius,
+        widePattern: timer.widePattern === true,
         patternScale: timer.patternScale ?? timer.radius,
         radiusReferenceHeight: timer.radiusReferenceHeight,
         durationMinutes: timer.durationMinutes,
@@ -217,6 +217,7 @@ export function loadGarden() {
         subjectId: data.lastTimerSetup.subjectId
       }
       : null;
+  state.demoInventory = data.demoInventory;
   if (data.inventory && typeof data.inventory === "object") {
     for (const type of Object.keys(ITEM_TYPES)) {
       const count = data.inventory[type];
@@ -365,6 +366,7 @@ export function loadGarden() {
       subjectId,
       patternSeed,
       patternParameters,
+      widePattern: savedTimer.widePattern === true,
       startedAt: savedTimer.startedAt,
       createdAt: Number.isFinite(savedTimer.createdAt)
         ? savedTimer.createdAt
