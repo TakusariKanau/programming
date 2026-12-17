@@ -335,19 +335,20 @@ export class GardenRenderer {
         return;
       }
 
+      if (this.state.decorationSelection) {
+        this.draggedDecorationId = null;
+        this.callbacks.onDecorationPlaced({
+          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
+          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
+        });
+        return;
+      }
+
       const hitDecoration = this.getDecorationAtPoint(point);
       if (hitDecoration) {
         this.draggedDecorationId = hitDecoration.id;
         this.selectedDecorationId = hitDecoration.id;
         this.callbacks.onDecorationSelected(hitDecoration.id);
-        return;
-      }
-
-      if (this.state.decorationSelection) {
-        this.callbacks.onDecorationPlaced({
-          x: (point.x - this.gardenBounds.x) / this.gardenBounds.width,
-          y: (point.y - this.gardenBounds.y) / this.gardenBounds.height
-        });
         return;
       }
 
@@ -661,7 +662,7 @@ export class GardenRenderer {
     const scale = Math.min(this.gardenBounds.width, this.gardenBounds.height);
     for (const item of this.state.decorations) {
       const pos = this.getCanvasPosition(item);
-      const rigid = ["stone","lantern"].includes(item.type);
+      const rigid = ["stone","lantern","moss"].includes(item.type);
       const radius = scale * (item.type === "stone" ? .087 : .052) * item.size * this.plane.scale(pos.y);
       itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
     }

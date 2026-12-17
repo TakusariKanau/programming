@@ -220,11 +220,11 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
       x: Math.max(0, Math.min(1, position.x)),
       y: Math.max(0, Math.min(1, position.y)),
       size: randomSize,
-      rotation:
-        (Math.random() - 0.5) * Math.PI * 0.35,
+      rotation: type === "moss" ? 0 : (Math.random() - 0.5) * Math.PI * 0.35,
       variant: Math.floor(Math.random() * 1000)
     });
     state.startNotice = "";
+    state.selectedDecorationId = null;
     state.inventory[type] -= 1;
     if (state.inventory[type] <= 0) delete state.inventory[type];
     state.decorationSelection = null;
