@@ -1,6 +1,6 @@
 export const palette = {
-  background: 0xf4f1e8,
-  ink: 0x35403a,
+  background: 0x9dd5f5,
+  ink: 0x244d3c,
   secondaryInk: 0x747b70,
   sand: 0xe5dcc8,
   sandEdge: 0xcac0aa,
@@ -13,6 +13,38 @@ export const palette = {
   stoneLight: 0xb7b6a8,
   stoneDark: 0x62675f,
 };
+
+export const GARDEN_CONFIG = Object.freeze({
+  ink: 0x244d3c,
+  sky: 0x9dd5f5,
+  mountainFar: 0x92c8b5,
+  mountainNear: 0x78af91,
+  pine: 0x91b94d,
+  pineDark: 0x668a3f,
+  sand: 0xf6eddf,
+  initialSandLine: 0xdec8ac,
+  roof: 0x65768f,
+  wood: 0xd99c59,
+  woodDark: 0x80654a,
+  ui: 0xfff8ed,
+  accent: 0xef8b74,
+  wall: 0xe8dfcd,
+  moss: 0x7ea66d,
+  secondaryInk: 0x747b70
+});
+
+export const ITEM_TYPES = Object.freeze({
+  stone: Object.freeze({ label: "石", color: 0x85877d, probability: 0.30 }),
+  maple: Object.freeze({ label: "紅葉", color: 0xb47e67, probability: 0.25 }),
+  ginkgo: Object.freeze({ label: "イチョウ", color: 0xc3b678, probability: 0.20 }),
+  cherry: Object.freeze({ label: "桜", color: 0xd5aaa8, probability: 0.15 }),
+  moss: Object.freeze({ label: "苔", color: 0x7ea66d, probability: 0.07 }),
+  lantern: Object.freeze({ label: "石灯籠", color: 0x9c9e91, probability: 0.03 })
+});
+
+export const REWARD_CONFIG = Object.freeze({
+  defaultGoalMinutes: 60
+});
 
 export const PIXEL_ART = Object.freeze({
   pixelSize: 1,
@@ -85,6 +117,18 @@ export const OBJECT_TYPES = Object.freeze({
     icon: "桜",
     sizeRange: Object.freeze([0.72, 1.12]),
     colors: Object.freeze([0xd5aaa8, 0xe1bdb9, 0xc49a98])
+  }),
+  moss: Object.freeze({
+    label: "苔",
+    icon: "苔",
+    sizeRange: Object.freeze([0.7, 1.2]),
+    colors: Object.freeze([0x7ea66d, 0x668a55])
+  }),
+  lantern: Object.freeze({
+    label: "石灯籠",
+    icon: "灯",
+    sizeRange: Object.freeze([0.75, 1.15]),
+    colors: Object.freeze([0x9c9e91, 0x85877d])
   })
 });
 

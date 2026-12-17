@@ -1,187 +1,555 @@
-import { SUBJECTS, TIMER_CONFIG, PIXEL_ART } from "./config.js";
-import { isTimerRunning } from "./timer.js";
+import {
+  GARDEN_CONFIG,
+  DEMO_MODE,
+  ITEM_TYPES,
+  PIXEL_ART,
+  SUBJECTS,
+  TIMER_CONFIG
+} from "./config.js";
+import { formatRemainingTime, isTimerRunning } from "./timer.js";
 
-const { Container, Graphics, Text, Rectangle } = globalThis.PIXI;
-const green = 0x577166, ink = 0x35403a, muted = 0x747b70;
-const white = 0xffffff, pale = 0xece7da;
-const pad = n => String(n).padStart(2, "0");
-export const dayKey = d => [d.getFullYear(), pad(d.getMonth()+1), pad(d.getDate())].join("-");
-const timerDay = t => dayKey(new Date(t.startedAt));
-const sum = list => list.reduce((n,t) => n + t.elapsedMs, 0);
-function duration(ms) {
-  const s = Math.floor(ms / 1000);
-  return s < 60 ? s + "秒" : s < 3600 ? Math.floor(s/60)+"分"+s%60+"秒"
-    : Math.floor(s/3600)+"時間"+Math.floor(s/60)%60+"分";
+const PIXI = globalThis.PIXI;
+const { Container, Graphics, Text, Rectangle } = PIXI;
+const pad = (value) => String(value).padStart(2, "0");
+export const dayKey = (date) => [
+  date.getFullYear(),
+  pad(date.getMonth() + 1),
+  pad(date.getDate())
+].join("-");
+
+function formatClock(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((value) => pad(value)).join(":");
 }
 
-export function createNavigation(app, state, stage, renderer, save) {
-  let today = dayKey(new Date()), selected = today, page = 0;
-  let month = new Date(today.slice(0,7)+"-01T12:00:00");
+function timerDay(timer) {
+  return dayKey(new Date(timer.startedAt));
+}
+
+function sumTimers(timers) {
+  return timers.reduce((total, timer) => total + timer.elapsedMs, 0);
+}
+
+export function createNavigation(app, state, stage, renderer, save, callbacks = {}) {
+  let page = "garden";
+  let today = dayKey(new Date());
+  let selectedDay = today;
+  let month = new Date(`${today.slice(0, 7)}-01T12:00:00`);
+  let itemOpen = false;
+  let timerOpen = false;
+  let settingsOpen = false;
+  let rewardOpen = false;
   const layer = new Container();
   app.stage.addChild(layer);
-  // Older decorations encode their placement timestamp in the ID.
-  for (const item of state.decorations) {
-    const stamp = item.id.match(/-(\d{13})-/);
-    item.day ??= stamp ? dayKey(new Date(Number(stamp[1]))) : today;
+
+  function label(container, value, x, y, size, color, anchorX = 0.5, bold = false) {
+    const text = new Text(String(value), {
+      fontFamily: PIXEL_ART.fontFamily,
+      fontSize: size,
+      fill: color,
+      fontWeight: bold ? "700" : "400",
+      padding: 4
+    });
+    text.anchor.set(anchorX, 0.5);
+    text.position.set(x, y);
+    container.addChild(text);
+    return text;
   }
+
+  function box(container, x, y, width, height, color, radius = 12, alpha = 1) {
+    const graphics = new Graphics();
+    graphics.beginFill(color, alpha);
+    graphics.drawRoundedRect(x, y, width, height, radius);
+    graphics.endFill();
+    container.addChild(graphics);
+    return graphics;
+  }
+
+  function hit(container, x, y, width, height, action) {
+    const target = new Container();
+    target.position.set(x, y);
+    target.hitArea = new Rectangle(0, 0, width, height);
+    target.eventMode = "static";
+    target.cursor = "pointer";
+    target.on("pointertap", (event) => {
+      event.stopPropagation();
+      action();
+    });
+    container.addChild(target);
+    return target;
+  }
+
+  function iconCalendar(container, x, y, scale = 1) {
+    const g = new Graphics();
+    g.lineStyle(3 * scale, GARDEN_CONFIG.ink, 1);
+    g.beginFill(GARDEN_CONFIG.ui);
+    g.drawRoundedRect(x - 13 * scale, y - 12 * scale, 26 * scale, 25 * scale, 5 * scale);
+    g.endFill();
+    g.moveTo(x - 13 * scale, y - 3 * scale).lineTo(x + 13 * scale, y - 3 * scale);
+    g.lineStyle(3 * scale, GARDEN_CONFIG.ink);
+    g.moveTo(x - 7 * scale, y - 16 * scale).lineTo(x - 7 * scale, y - 8 * scale);
+    g.moveTo(x + 7 * scale, y - 16 * scale).lineTo(x + 7 * scale, y - 8 * scale);
+    container.addChild(g);
+  }
+
+  function iconItem(container, x, y, scale = 1) {
+    const g = new Graphics();
+    g.beginFill(0xd9b27b);
+    g.drawRoundedRect(x - 16 * scale, y - 10 * scale, 32 * scale, 23 * scale, 5 * scale);
+    g.endFill();
+    g.lineStyle(2 * scale, GARDEN_CONFIG.woodDark);
+    g.moveTo(x - 16 * scale, y - 2 * scale).lineTo(x + 16 * scale, y - 2 * scale);
+    g.beginFill(GARDEN_CONFIG.accent);
+    g.drawPolygon([
+      x, y - 18 * scale,
+      x + 10 * scale, y - 8 * scale,
+      x - 10 * scale, y - 8 * scale
+    ]);
+    g.endFill();
+    container.addChild(g);
+  }
+
+  function iconTimer(container, x, y, scale = 1) {
+    const g = new Graphics();
+    g.lineStyle(3 * scale, GARDEN_CONFIG.ink);
+    g.drawCircle(x, y, 14 * scale);
+    g.moveTo(x - 5 * scale, y - 18 * scale).lineTo(x + 5 * scale, y - 18 * scale);
+    g.moveTo(x, y).lineTo(x + 7 * scale, y - 7 * scale);
+    g.moveTo(x + 11 * scale, y - 12 * scale).lineTo(x + 15 * scale, y - 16 * scale);
+    container.addChild(g);
+  }
+
+  function drawBottomNav(container, width, height) {
+    const bottomHeight = 74 + (parseFloat(getComputedStyle(document.querySelector("#app")).getPropertyValue("--safe-bottom")) || 0);
+    const bottomY = height - bottomHeight;
+    box(container, 0, bottomY, width, bottomHeight, GARDEN_CONFIG.ui, 0, 0.94);
+    const positions = [
+      { id: "calendar", label: "カレンダー", icon: iconCalendar, scale: 0.75 },
+      { id: "items", label: "アイテム", icon: iconItem, scale: 0.8 },
+      { id: "timer", label: "タイマー", icon: iconTimer, scale: 1.05 }
+    ];
+    positions.forEach((item, index) => {
+      const centerX = width * (index + 0.5) / 3;
+      const emphasized = item.id === "timer";
+      if (emphasized) {
+        box(container, centerX - 31, bottomY - 12, 62, 62, GARDEN_CONFIG.accent, 31);
+      }
+      item.icon(container, centerX, bottomY + (emphasized ? 19 : 28), item.scale);
+      label(container, item.label, centerX, bottomY + 55, 12,
+        emphasized ? GARDEN_CONFIG.ink : GARDEN_CONFIG.secondaryInk);
+      hit(container, centerX - 48, bottomY - 4, 96, bottomHeight, () => {
+        if (item.id === "calendar") {
+          page = "calendar";
+          itemOpen = false;
+          timerOpen = false;
+          settingsOpen = false;
+        } else if (item.id === "items") {
+          page = "garden";
+          itemOpen = !itemOpen;
+        } else {
+          page = "garden";
+          timerOpen = !timerOpen;
+          itemOpen = false;
+        }
+        draw();
+      });
+    });
+  }
+
+  function drawSettingsButton(container, width) {
+    const x = 24;
+    const y = 30;
+    box(container, x - 17, y - 17, 34, 34, GARDEN_CONFIG.ui, 17, 0.92);
+    const g = new Graphics();
+    g.lineStyle(2, GARDEN_CONFIG.ink);
+    g.drawCircle(x, y, 9);
+    g.drawCircle(x, y, 3);
+    for (let index = 0; index < 8; index += 1) {
+      const angle = index * Math.PI / 4;
+      g.moveTo(x + Math.cos(angle) * 11, y + Math.sin(angle) * 11);
+      g.lineTo(x + Math.cos(angle) * 15, y + Math.sin(angle) * 15);
+    }
+    container.addChild(g);
+    hit(container, x - 24, y - 24, 48, 48, () => {
+      settingsOpen = !settingsOpen;
+      itemOpen = false;
+      timerOpen = false;
+      draw();
+    });
+  }
+
+  function drawStudyTotal(container, width) {
+    const todayTimers = state.timers.filter((timer) => timerDay(timer) === today);
+    let ms = sumTimers(todayTimers);
+    const panelWidth = 150;
+    const x = width - panelWidth - 18;
+    box(container, x, 12, panelWidth, 36, GARDEN_CONFIG.ui, 18, 0.92);
+    const icon = new Graphics();
+    icon.lineStyle(2, GARDEN_CONFIG.ink);
+    icon.drawCircle(x + 20, 30, 8);
+    icon.moveTo(x + 20, 30).lineTo(x + 20, 25);
+    icon.moveTo(x + 20, 30).lineTo(x + 25, 32);
+    container.addChild(icon);
+    const running = isTimerRunning(state);
+    label(container,
+      running ? formatRemainingTime(state.timerState).replace("残り ", "") : formatClock(ms),
+      x + 86, 30, 16, GARDEN_CONFIG.ink, 0.5, true);
+  }
+
+  function drawTimerNotice(container, width) {
+    if (!timerOpen && state.awaitingStartPosition && page === "garden") {
+      box(container, width / 2 - 150, 62, 300, 34, GARDEN_CONFIG.ink, 17, 0.82);
+      label(container, "砂地をタップして開始位置を決める", width / 2, 79, 13, GARDEN_CONFIG.ui);
+    }
+  }
+
+  function drawBackdrop(container, width, height) {
+    box(container, 0, 0, width, height, 0x244d3c, 0, 0.28);
+  }
+
+  function drawTimerPopup(container, width, height) {
+    const popupWidth = Math.min(336, width - 32);
+    const popupHeight = 382;
+    const x = (width - popupWidth) / 2;
+    const y = Math.max(72, (height - popupHeight) / 2 - 20);
+    drawBackdrop(container, width, height);
+    box(container, x, y, popupWidth, popupHeight, GARDEN_CONFIG.ui, 24);
+
+    label(container, "集中タイマー", width / 2, y + 30, 18, GARDEN_CONFIG.ink, 0.5, true);
+    hit(container, x + popupWidth - 48, y + 6, 42, 42, () => {
+      timerOpen = false;
+      draw();
+    });
+    label(container, "×", x + popupWidth - 27, y + 27, 20, GARDEN_CONFIG.secondaryInk);
+
+    const setup = state.lastTimerSetup ?? {
+      durationMinutes: state.durationMinutes,
+      subjectId: state.selectedSubject
+    };
+    if (!setup.durationMinutes) setup.durationMinutes = state.durationMinutes;
+    const totalSeconds = DEMO_MODE === false
+      ? setup.durationMinutes * 60
+      : setup.durationMinutes;
+    const hour = 0;
+    const minute = DEMO_MODE ? 0 : Math.floor(totalSeconds / 60);
+    const second = DEMO_MODE ? totalSeconds : totalSeconds % 60;
+    const values = [
+      { name: "時", value: hour, max: 23 },
+      { name: "分", value: minute, max: 59 },
+      { name: "秒", value: second, max: 59 }
+    ];
+    const wheelY = y + 98;
+    values.forEach((wheel, index) => {
+      const wheelX = x + 54 + index * (popupWidth - 108) / 3;
+      box(container, wheelX - 32, wheelY - 42, 64, 84, 0xeef1e8, 14, 0.9);
+      box(container, wheelX - 32, wheelY - 14, 64, 28, GARDEN_CONFIG.sand, 8, 1);
+      for (let offset = -1; offset <= 1; offset += 1) {
+        const value = (wheel.value + offset + wheel.max + 1) % (wheel.max + 1);
+        label(container, pad(value), wheelX, wheelY + offset * 28, offset === 0 ? 20 : 14,
+          offset === 0 ? GARDEN_CONFIG.ink : GARDEN_CONFIG.secondaryInk, 0.5, offset === 0);
+      }
+      label(container, wheel.name, wheelX, wheelY + 57, 11, GARDEN_CONFIG.secondaryInk);
+      hit(container, wheelX - 32, wheelY - 42, 64, 84, () => {});
+    });
+
+    let selectedSubject = setup.subjectId;
+    label(container, "科目", x + 24, y + 194, 13, GARDEN_CONFIG.secondaryInk, 0);
+    const subjectEntries = Object.entries(SUBJECTS);
+    subjectEntries.forEach(([id, subject], index) => {
+      const column = index % 3;
+      const row = Math.floor(index / 3);
+      const subjectX = x + 34 + column * 92;
+      const subjectY = y + 218 + row * 38;
+      const selected = selectedSubject === id;
+      box(container, subjectX - 42, subjectY - 15, 84, 30,
+        selected ? subject.patternColor : GARDEN_CONFIG.ui, 15,
+        selected ? 0.78 : 1);
+      label(container, subject.label, subjectX, subjectY, 13,
+        selected ? 0xffffff : GARDEN_CONFIG.ink);
+      hit(container, subjectX - 42, subjectY - 15, 84, 30, () => {
+        selectedSubject = id;
+        state.selectedSubject = id;
+        draw();
+      });
+    });
+
+    box(container, x + 42, y + 326, popupWidth - 84, 42, GARDEN_CONFIG.ink, 21);
+    label(container, "開始", width / 2, y + 347, 16, GARDEN_CONFIG.ui, 0.5, true);
+    hit(container, x + 42, y + 326, popupWidth - 84, 42, () => {
+      const duration = DEMO_MODE
+        ? Math.max(1, (minute * 60 + second))
+        : Math.max(1, hour * 60 + minute);
+      state.durationMinutes = duration;
+      state.selectedSubject = selectedSubject;
+      state.lastTimerSetup = { durationMinutes: duration, subjectId: selectedSubject };
+      state.awaitingStartPosition = true;
+      timerOpen = false;
+      save(state);
+      draw();
+    });
+
+    let dragStartY = null;
+    app.view.onwheel = (event) => {
+      event.preventDefault();
+      const direction = event.deltaY > 0 ? 1 : -1;
+      const setupDuration = setup.durationMinutes;
+      state.durationMinutes = Math.max(
+        1,
+        Math.min(TIMER_CONFIG.maximumDurationMinutes, setupDuration + direction)
+      );
+      state.lastTimerSetup = { durationMinutes: state.durationMinutes, subjectId: selectedSubject };
+      save(state);
+      draw();
+    };
+  }
+
+  function drawItemSheet(container, width, height) {
+    const sheetHeight = Math.max(170, height * 0.25);
+    const y = height - 74 - sheetHeight;
+    box(container, 0, y, width, sheetHeight, GARDEN_CONFIG.ui, 18, 0.98);
+    label(container, "所持アイテム", 18, y + 24, 16, GARDEN_CONFIG.ink, 0, true);
+    hit(container, width - 48, y + 4, 44, 44, () => {
+      itemOpen = false;
+      state.decorationSelection = null;
+      draw();
+    });
+    label(container, "×", width - 27, y + 25, 18, GARDEN_CONFIG.secondaryInk);
+
+    const owned = Object.entries(ITEM_TYPES).filter(([id]) => (state.inventory[id] ?? 0) > 0);
+    if (owned.length === 0) {
+      label(container, "目標達成でアイテムを獲得できます", width / 2, y + 94, 13, GARDEN_CONFIG.secondaryInk);
+      return;
+    }
+    const cardWidth = 82;
+    const gap = 10;
+    const startX = 18;
+    owned.forEach(([id, item], index) => {
+      const x = startX + index * (cardWidth + gap);
+      const selected = state.decorationSelection === id;
+      box(container, x, y + 46, cardWidth, 105, selected ? 0xe8f0e8 : 0xf7f3ea, 14,
+        1);
+      const g = new Graphics();
+      g.beginFill(item.color);
+      g.drawCircle(x + cardWidth / 2, y + 78, 20);
+      g.endFill();
+      container.addChild(g);
+      label(container, item.label, x + cardWidth / 2, y + 112, 13, GARDEN_CONFIG.ink);
+      label(container, `×${state.inventory[id]}`, x + cardWidth / 2, y + 132, 12,
+        GARDEN_CONFIG.secondaryInk);
+      hit(container, x, y + 46, cardWidth, 105, () => {
+        state.decorationSelection =
+          state.decorationSelection === id ? null : id;
+        state.awaitingStartPosition = false;
+        state.startNotice = state.decorationSelection ? "庭に配置する位置をタップ" : "";
+        itemOpen = false;
+        draw();
+      });
+    });
+  }
+
+  function drawCalendar(container, width, height) {
+    box(container, 0, 0, width, height, GARDEN_CONFIG.ui);
+    label(container, "学習記録", width / 2, 28, 18, GARDEN_CONFIG.ink, 0.5, true);
+    hit(container, 8, 8, 48, 40, () => {
+      page = "garden";
+      draw();
+    });
+    label(container, "‹ 戻る", 18, 28, 13, GARDEN_CONFIG.ink, 0);
+
+    const year = month.getFullYear();
+    const monthNumber = month.getMonth();
+    label(container, `${year}年 ${monthNumber + 1}月`, width / 2, 75, 20, GARDEN_CONFIG.ink, 0.5, true);
+    hit(container, width / 2 - 150, 55, 50, 40, () => {
+      month = new Date(year, monthNumber - 1, 1, 12);
+      draw();
+    });
+    hit(container, width / 2 + 100, 55, 50, 40, () => {
+      month = new Date(year, monthNumber + 1, 1, 12);
+      draw();
+    });
+    label(container, "‹", width / 2 - 125, 75, 24, GARDEN_CONFIG.ink);
+    label(container, "›", width / 2 + 125, 75, 24, GARDEN_CONFIG.ink);
+
+    const left = 12;
+    const col = (width - 24) / 7;
+    const firstDay = month.getDay();
+    const daysInMonth = new Date(year, monthNumber + 1, 0).getDate();
+    [..."日月火水木金土"].forEach((name, index) => {
+      label(container, name, left + (index + 0.5) * col, 115, 12,
+        index === 0 ? 0xb55752 : index === 6 ? 0x467592 : GARDEN_CONFIG.ink);
+    });
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const date = new Date(year, monthNumber, day, 12);
+      const key = dayKey(date);
+      const index = firstDay + day - 1;
+      const x = left + (index % 7 + 0.5) * col;
+      const y = 150 + Math.floor(index / 7) * 68;
+      if (key === today) {
+        box(container, x - 18, y - 18, 36, 36, GARDEN_CONFIG.accent, 18);
+      }
+      label(container, day, x, y - 5, 16,
+        key === today ? GARDEN_CONFIG.ui : GARDEN_CONFIG.ink);
+      const ms = state.dailyStudyMs[key] ??
+        sumTimers(state.timers.filter((timer) => timerDay(timer) === key));
+      if (ms > 0) label(container, formatClock(ms), x, y + 18, 9, GARDEN_CONFIG.ink);
+      if (state.dailyGoalReached[key] || ms >= state.goalMinutes * 60 * 1000) {
+        box(container, x - 4, y + 27, 8, 8, GARDEN_CONFIG.accent, 4);
+      }
+      hit(container, x - col / 2, y - 30, col, 62, () => {
+        selectedDay = key;
+        page = "garden";
+        draw();
+      });
+    }
+
+    const monthlyTimers = state.timers.filter((timer) =>
+      timerDay(timer).slice(0, 7) === dayKey(month).slice(0, 7));
+    label(container, "月間合計", 18, height - 142, 12, GARDEN_CONFIG.secondaryInk, 0);
+    label(container, formatClock(sumTimers(monthlyTimers)), 18, height - 116, 20,
+      GARDEN_CONFIG.ink, 0, true);
+    label(container, "科目別", 18, height - 82, 12, GARDEN_CONFIG.secondaryInk, 0);
+    Object.entries(SUBJECTS).forEach(([id, subject], index) => {
+      const ms = sumTimers(monthlyTimers.filter((timer) => timer.subjectId === id));
+      label(container, `${subject.label} ${formatClock(ms)}`, 18 + (index % 3) * 120,
+        height - 58 + Math.floor(index / 3) * 20, 10, GARDEN_CONFIG.ink, 0);
+    });
+  }
+
+  function drawSettings(container, width, height) {
+    box(container, 0, 0, width, height, GARDEN_CONFIG.ui);
+    label(container, "設定", width / 2, 28, 18, GARDEN_CONFIG.ink, 0.5, true);
+    hit(container, 8, 8, 48, 40, () => {
+      settingsOpen = false;
+      draw();
+    });
+    label(container, "‹ 戻る", 18, 28, 13, GARDEN_CONFIG.ink, 0);
+
+    label(container, "1日の目標", 20, 82, 13, GARDEN_CONFIG.secondaryInk, 0);
+    box(container, 20, 100, width - 40, 54, 0xf2eee3, 14);
+    label(container, `${state.goalMinutes} 分`, width / 2, 127, 22, GARDEN_CONFIG.ink, 0.5, true);
+    for (const [change, text] of [[-10, "−10"], [10, "＋10"]]) {
+      const x = change < 0 ? 42 : width - 42;
+      hit(container, x - 22, 108, 44, 38, () => {
+        state.goalMinutes = Math.max(1, Math.min(1440, state.goalMinutes + change));
+        save(state);
+        callbacks.checkReward?.();
+        draw();
+      });
+      label(container, text, x, 127, 14, GARDEN_CONFIG.ink);
+    }
+
+    const todayMs = state.dailyStudyMs[today] ??
+      sumTimers(state.timers.filter((timer) => timerDay(timer) === today));
+    const progress = Math.min(1, todayMs / (state.goalMinutes * 60 * 1000));
+    label(container, "今日の進捗", 20, 188, 13, GARDEN_CONFIG.secondaryInk, 0);
+    label(container, `${formatClock(todayMs)} / ${state.goalMinutes}分`, width - 20, 188, 13,
+      GARDEN_CONFIG.ink, 1, true);
+    box(container, 20, 205, width - 40, 10, 0xe1dfd4, 5);
+    if (progress > 0) box(container, 20, 205, (width - 40) * progress, 10, GARDEN_CONFIG.accent, 5);
+
+    label(container, "本日のアイテム獲得", 20, 250, 13, GARDEN_CONFIG.secondaryInk, 0);
+    label(container, state.rewardClaimedDates.includes(today) ? "獲得済み" : "未獲得",
+      width - 20, 250, 14, GARDEN_CONFIG.ink, 1, true);
+  }
+
+  function drawReward(container, width, height) {
+    const reward = state.pendingReward;
+    if (!reward) return;
+    drawBackdrop(container, width, height);
+    const popupWidth = Math.min(300, width - 48);
+    const popupHeight = 260;
+    const x = (width - popupWidth) / 2;
+    const y = (height - popupHeight) / 2;
+    box(container, x, y, popupWidth, popupHeight, GARDEN_CONFIG.ui, 24);
+    label(container, "本日の目標達成", width / 2, y + 32, 18, GARDEN_CONFIG.ink, 0.5, true);
+    const item = ITEM_TYPES[reward];
+    const g = new Graphics();
+    g.beginFill(item.color);
+    g.drawCircle(width / 2, y + 105, 34);
+    g.endFill();
+    container.addChild(g);
+    label(container, `${item.label}を獲得しました！`, width / 2, y + 158, 16, GARDEN_CONFIG.ink);
+    box(container, x + 42, y + 194, popupWidth - 84, 42, GARDEN_CONFIG.ink, 21);
+    label(container, "受け取る", width / 2, y + 215, 15, GARDEN_CONFIG.ui, 0.5, true);
+    hit(container, x + 42, y + 194, popupWidth - 84, 42, () => {
+      state.pendingReward = null;
+      rewardOpen = false;
+      save(state);
+      draw();
+    });
+  }
+
   function draw() {
     const host = document.querySelector("#app");
     const style = getComputedStyle(host);
-    const w = host.clientWidth, h = host.clientHeight - parseFloat(style.paddingTop);
-    const tabHeight = 66 + (parseFloat(style.getPropertyValue("--safe-bottom")) || 0);
-    const bottom = h-tabHeight;
-    if (app.screen.width !== w || app.screen.height !== h) app.renderer.resize(w,h);
-    for (const child of layer.removeChildren()) child.destroy({children:true});
-    const width = Math.min(w,620), left = (w-width)/2, mid = w/2;
-    const g = layer.addChild(new Graphics());
-    function box(x,y,a,b,color,r=0) {
-      g.lineStyle(0).beginFill(color).drawRoundedRect(x,y,a,b,r).endFill();
+    const width = host.clientWidth;
+    const height = host.clientHeight - parseFloat(style.paddingTop);
+    if (app.screen.width !== width || app.screen.height !== height) {
+      app.renderer.resize(width, height);
     }
-    function label(value,x,y,size,color=ink,anchor=0.5,bold=false) {
-      const text = new Text(String(value), {fontFamily:PIXEL_ART.fontFamily,
-        padding:5, fontSize:size, fill:color, fontWeight:bold?"bold":"normal"});
-      text.anchor.set(anchor,0.5);
-      text.position.set(Math.round(x),Math.round(y));
-      layer.addChild(text);
+    for (const child of layer.removeChildren()) {
+      child.destroy({ children: true });
     }
-    function hit(x,y,a,b,action) {
-      const target = layer.addChild(new Container());
-      target.hitArea = new Rectangle(x,y,a,b);
-      target.eventMode = "static";
-      target.cursor = "pointer";
-      target.on("pointertap", () => { action(); draw(); });
-    }
-    function openDay(key) { selected = key; page = 3; }
-    const year = month.getFullYear(), m = month.getMonth();
-    const monthly = state.timers.filter(t => timerDay(t).slice(0,7) === dayKey(month).slice(0,7));
-    stage.visible = page === 3;
-    if (stage.visible) {
-      const timers = state.timers.filter(t => timerDay(t) === selected);
-      const running = isTimerRunning(state);
-      const readOnly = selected !== today && !(running && selected === timerDay(state.timerState));
-      stage.eventMode = readOnly ? "none" : "static";
+    app.view.onwheel = null;
+
+    const gardenVisible = page === "garden";
+    stage.visible = gardenVisible;
+    if (gardenVisible) {
       const garden = renderer();
-      garden.state = {...state, timers, readOnly, tabHeight,
-        timerState: running ? state.timerState : timers.at(-1) ?? null,
-        title: selected.replace("-", "年").replace("-", "月")+"日の庭",
-        summary: "勉強時間  "+duration(sum(timers))+"   ・   "+timers.length+"回",
-        decorations:state.decorations.filter(d => d.day === selected)};
+      garden.state = {
+        ...state,
+        readOnly: selectedDay !== today,
+        tabHeight: 74,
+        timers: state.timers.filter((timer) => timerDay(timer) === selectedDay),
+        decorations: state.decorations.filter((item) =>
+          (item.day ?? today) === selectedDay),
+        title: "",
+        summary: ""
+      };
       garden.draw();
-    } else {
-      box(0,0,w,h,0xf4f1e8);
-      box(0,0,w,54,green);
-      label("G A R D E N",left+18,27,17,white,0,true);
-      label(["カレンダー","勉強記録","設定"][page],left+width-18,27,15,white,1);
-      if (page !== 2) {
-        label(year+"年 "+(m+1)+"月",mid,86,21,ink,0.5,true);
-        for (const sign of [-1,1]) {
-          const x = mid+sign*Math.min(120,width/2-28);
-          label(sign<0?"‹":"›",x,83,31,green);
-          hit(x-24,56,48,55,()=>{month=new Date(year,m+sign,1);});
-        }
-      }
-      if (page === 0) {
-        const col = (width-20)/7;
-        const row = Math.min(85,(bottom-222)/6);
-        box(left+10,116,width-20,32+6*row,white,12);
-        const color = i => i===0?0xb55752:i===6?0x467592:ink;
-        [..."日月火水木金土"].forEach((v,i)=>label(v,left+10+(i+.5)*col,132,13,color(i)));
-        for(let i=0;i<42;i++){
-          const date = new Date(year,m,i-month.getDay()+1);
-          const key = dayKey(date), active = key===today;
-          const x = left+10+(i%7+.5)*col, y = 148+Math.floor(i/7)*row;
-          if(i%7===0) box(left+14,y,width-28,1,0xe8eee9);
-          const current = date.getMonth()===m;
-          const list = monthly.filter(t=>timerDay(t)===key);
-          const cy = y+row*.36;
-          if(active) box(x-15,cy-15,30,30,green,15);
-          label(date.getDate(),x,cy,16,active?white:current?color(i%7):0xbac5bf);
-          if(list.length && current){
-            const secs = Math.floor(sum(list)/1000);
-            label(secs<60?secs+"秒":Math.floor(secs/60)+"分",x,y+row*.78,10,green);
-          }
-          hit(x-col/2,y,col,row,()=>{month=new Date(date.getFullYear(),date.getMonth(),1);openDay(key);});
-        }
-        const y = 148+6*row+12;
-        label("月の合計",left+18,y+9,12,muted,0);
-        label(duration(sum(monthly)),left+18,y+34,18,ink,0,true);
-        box(mid,y,width/2-14,46,green,12);
-        label(isTimerRunning(state)?"計測中の庭へ  ›":"今日の庭へ  ›",mid+width/4-7,y+23,15,white);
-        hit(mid,y,width/2-14,46,()=>{
-          const day = isTimerRunning(state)?timerDay(state.timerState):today;
-          month=new Date(day.slice(0,7)+"-01T12:00:00");openDay(day);
-        });
-      } else if(page===1){
-        const total=sum(monthly), gap=Math.min(72,(bottom-220)/5);
-        box(left+14,116,width-28,86,pale,12);
-        label("合計 "+duration(total),left+30,144,21,green,0,true);
-        label(new Set(monthly.map(timerDay)).size+"日間   /   "+monthly.length+"回",left+30,179,14,green,0);
-        Object.entries(SUBJECTS).forEach(([id,s],i)=>{
-          const y=222+i*gap, ms=sum(monthly.filter(t=>t.subjectId===id));
-          label(s.label,left+24,y,15,ink,0);
-          label(duration(ms),left+width-24,y,14,ink,1);
-          box(left+24,y+16,width-48,7,0xdfe7e1,3);
-          if(ms) box(left+24,y+16,(width-48)*ms/total,7,s.axisColor,3);
-        });
-      } else {
-        const locked=isTimerRunning(state);
-        label("タイマー時間",left+22,89,16,ink,0);
-        label(state.durationMinutes+TIMER_CONFIG.durationUnit,mid,146,24);
-        for(const step of [-1,1]){
-          const x=mid+step*100;
-          box(x-24,122,48,48,locked?pale:green,12);
-          label(step<0?"−":"＋",x,146,22,locked?muted:white);
-          if(!locked) hit(x-24,122,48,48,()=>{
-            state.durationMinutes=Math.max(TIMER_CONFIG.minimumDurationMinutes,
-              Math.min(TIMER_CONFIG.maximumDurationMinutes,state.durationMinutes+step));
-            save(state);
-          });
-        }
-        label("科目",left+22,206,16,ink,0);
-        const gap=Math.min(58,(bottom-244)/5);
-        Object.entries(SUBJECTS).forEach(([id,s],i)=>{
-          const y=228+i*gap, checked=id===state.selectedSubject;
-          box(left+16,y,width-32,gap-4,checked?pale:white,9);
-          box(left+30,y+gap/2-9,14,14,s.patternColor,7);
-          label(s.label,left+56,y+gap/2-2,15,ink,0);
-          if(checked) label("選択中",left+width-32,y+gap/2-2,13,green,1);
-          if(!locked) hit(left+16,y,width-32,gap-4,()=>{state.selectedSubject=id;save(state);});
-        });
-        if(locked) label("計測終了後に変更できます",mid,70,12,muted);
-      }
     }
-    box(0,bottom,w,tabHeight,white);
-    box(0,bottom,w,1,0xd9e4df);
-    ["カレンダー","勉強記録","設定"].forEach((name,i)=>{
-      const x=left+width*(i+.5)/3, y=bottom+24;
-      const active=i===(page===3?0:page), color=active?green:muted;
-      if(active) box(x-25,bottom,50,3,green,1);
-      g.lineStyle(2,color);
-      if(i===0){
-        g.drawRoundedRect(x-10,y-8,20,18,3).moveTo(x-10,y-2).lineTo(x+10,y-2);
-        for(const d of [-5,5]) g.moveTo(x+d,y-11).lineTo(x+d,y-5);
-      } else if(i===1){
-        [9,19,14].forEach((v,j)=>box(x-10+j*8,y+9-v,5,v,color,1));
-      } else {
-        g.drawCircle(x,y,8).drawCircle(x,y,3);
-        for(let a=0;a<8;a++){
-          const dx=Math.cos(a*Math.PI/4),dy=Math.sin(a*Math.PI/4);
-          g.moveTo(x+8*dx,y+8*dy).lineTo(x+11*dx,y+11*dy);
-        }
-      }
-      label(name,x,bottom+48,12,color);
-      hit(x-width/6,bottom,width/3,tabHeight,()=>{page=i;});
-    });
+
+    if (page === "calendar") {
+      drawCalendar(layer, width, height);
+    } else if (settingsOpen) {
+      drawSettings(layer, width, height);
+      return;
+    } else if (gardenVisible) {
+      drawSettingsButton(layer, width);
+      drawStudyTotal(layer, width);
+      drawTimerNotice(layer, width);
+      drawBottomNav(layer, width, height);
+      if (itemOpen) drawItemSheet(layer, width, height);
+      if (timerOpen) drawTimerPopup(layer, width, height);
+      if (state.pendingReward) drawReward(layer, width, height);
+    }
+
+    if (page === "calendar") drawBottomNav(layer, width, height);
   }
-  return {draw, showingTimer:()=>page===3 && selected===timerDay(state.timerState),
-    checkDate(){
-      const now=dayKey(new Date());
-      if(now!==today){
-        if (month.getFullYear()===Number(today.slice(0,4)) && month.getMonth()+1===Number(today.slice(5,7))) {
-          month=new Date(now.slice(0,7)+"-01T12:00:00");
-        }
-        today=now;
+
+  return {
+    draw,
+    showingTimer: () => page === "garden" && !stage.visible === false,
+    openReward: (type) => {
+      state.pendingReward = type;
+      rewardOpen = true;
+      draw();
+    },
+    setSelectedDay: (key) => {
+      selectedDay = key;
+      today = dayKey(new Date());
+    },
+    checkDate: () => {
+      const now = dayKey(new Date());
+      if (now !== today) {
+        today = now;
+        selectedDay = now;
+        month = new Date(`${now.slice(0, 7)}-01T12:00:00`);
         draw();
       }
-    }};
+    }
+  };
 }

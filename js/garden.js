@@ -3,6 +3,7 @@ import {
   PIXEL_ART,
   DEFAULT_SUBJECT,
   PATTERN_CONFIG,
+  GARDEN_CONFIG,
   ROTATION_AXIS_STYLE,
   SAND_LINE_ALPHA,
   SAND_LINE_SPACING,
@@ -617,7 +618,6 @@ export class GardenRenderer {
   }
 
   draw() {
-
     this.app.stage.removeChildren();
     if (this.patternTexture) {
       this.patternTexture.destroy(true);
@@ -641,18 +641,11 @@ export class GardenRenderer {
     this.patternGeometryCache = new WeakMap();
 
     const width = this.app.renderer.screen.width;
-    const height = this.app.renderer.screen.height - this.state.tabHeight;
-    const margin = snap(Math.min(52, Math.max(20, width * 0.055)));
-    const gardenWidth = Math.max(PIXEL_SIZE, snap(width - margin * 2));
-    const controlsLayout = getControlsLayout(margin, gardenWidth);
-    const top = this.state.readOnly ? 78 : snap(
-      Math.max(
-        Math.min(158, Math.max(136, height * 0.2)),
-        controlsLayout.controlBottom + 10
-      )
-    );
-    const bottom = snap(height - (this.state.readOnly ? 24 : 78));
-
+    const height = this.app.renderer.screen.height;
+    const margin = Math.min(18, width * 0.03);
+    const gardenWidth = Math.max(PIXEL_SIZE, width - margin * 2);
+    const top = Math.round(height * 0.28);
+    const bottom = Math.round(height - 86);
     this.gardenBounds = {
       x: margin,
       y: top,
@@ -678,8 +671,91 @@ export class GardenRenderer {
     this.gardenLayer = new PIXI.Container();
     this.gardenLayer.addChild(gardenMask, gardenArtwork);
 
+    const landscape = new PIXI.Graphics();
+    landscape.beginFill(GARDEN_CONFIG.sky);
+    landscape.drawRect(0, 0, width, height);
+    landscape.endFill();
+
+    const cloudY = 72;
+    landscape.beginFill(0xffffff, 0.78);
+    landscape.drawEllipse(width * 0.22, cloudY, 42, 10);
+    landscape.drawEllipse(width * 0.29, cloudY - 5, 32, 12);
+    landscape.drawEllipse(width * 0.74, cloudY - 18, 48, 11);
+    landscape.drawEllipse(width * 0.82, cloudY - 20, 30, 10);
+    landscape.endFill();
+
+    landscape.beginFill(GARDEN_CONFIG.mountainFar);
+    landscape.drawPolygon([
+      0, top - 75,
+      width * 0.18, top - 145,
+      width * 0.34, top - 78,
+      width * 0.52, top - 160,
+      width * 0.72, top - 82,
+      width, top - 150,
+      width, top + 20,
+      0, top + 20
+    ]);
+    landscape.endFill();
+
+    landscape.beginFill(GARDEN_CONFIG.mountainNear);
+    landscape.drawPolygon([
+      0, top - 18,
+      width * 0.13, top - 82,
+      width * 0.28, top - 22,
+      width * 0.43, top - 92,
+      width * 0.58, top - 26,
+      width * 0.78, top - 86,
+      width, top - 24,
+      width, top + 50,
+      0, top + 50
+    ]);
+    landscape.endFill();
+
+    landscape.beginFill(0x86a66f);
+    landscape.drawRect(0, top - 34, width, this.gardenBounds.y - (top - 34) + 34);
+    landscape.endFill();
+
+    const wallY = top - 18;
+    landscape.beginFill(GARDEN_CONFIG.wall);
+    landscape.drawRect(width * 0.56, wallY - 8, width * 0.39, 34);
+    landscape.endFill();
+    landscape.lineStyle(3, GARDEN_CONFIG.woodDark);
+    landscape.moveTo(width * 0.58, wallY + 26).lineTo(width * 0.94, wallY + 26);
+
+    const templeX = width * 0.62;
+    const templeY = wallY - 54;
+    landscape.beginFill(GARDEN_CONFIG.wood);
+    landscape.drawRect(templeX + 12, templeY + 42, 104, 42);
+    landscape.endFill();
+    landscape.beginFill(GARDEN_CONFIG.roof);
+    landscape.drawPolygon([
+      templeX - 10, templeY + 38,
+      templeX + 64, templeY,
+      templeX + 138, templeY + 38
+    ]);
+    landscape.endFill();
+    landscape.beginFill(GARDEN_CONFIG.woodDark);
+    for (let i = 0; i < 3; i += 1) {
+      landscape.drawRect(templeX + 26 + i * 34, templeY + 46, 5, 34);
+    }
+    landscape.endFill();
+    landscape.beginFill(GARDEN_CONFIG.woodDark);
+    landscape.drawRect(templeX + 18, templeY + 82, 92, 7);
+    landscape.endFill();
+
+    landscape.beginFill(GARDEN_CONFIG.pineDark);
+    landscape.drawEllipse(width * 0.18, wallY - 20, 38, 18);
+    landscape.beginFill(GARDEN_CONFIG.pine);
+    landscape.drawEllipse(width * 0.15, wallY - 38, 28, 12);
+    landscape.drawEllipse(width * 0.21, wallY - 50, 24, 11);
+    landscape.endFill();
+    landscape.lineStyle(7, GARDEN_CONFIG.woodDark);
+    landscape.moveTo(width * 0.18, wallY - 26).lineTo(width * 0.18, wallY + 24);
+
+    this.gardenLayer.addChildAt(landscape, 0);
+
     const gardenSurface = new PIXI.Graphics();
-    gardenSurface.beginFill(palette.sandEdge);
+    gardenSurface.beginFill(GARDEN_CONFIG.woodDark);
     gardenSurface.drawRoundedRect(
       this.gardenBounds.x,
       this.gardenBounds.y,
@@ -688,7 +764,7 @@ export class GardenRenderer {
       18
     );
     gardenSurface.endFill();
-    gardenSurface.beginFill(palette.sand);
+    gardenSurface.beginFill(GARDEN_CONFIG.sand);
     gardenSurface.drawRoundedRect(
       this.gardenBounds.x + 3,
       this.gardenBounds.y + 3,
@@ -708,33 +784,6 @@ export class GardenRenderer {
     sandGlow.endFill();
     gardenArtwork.addChild(sandGlow);
 
-    const seedWidth = Math.max(PIXEL_SIZE, this.gardenBounds.width - 24);
-    const seedHeight = Math.max(PIXEL_SIZE, this.gardenBounds.height - 24);
-    let seed = 1640531527;
-    const nextGrainValue = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      return seed / 4294967296;
-    };
-    const grainCount = Math.min(
-      420,
-      Math.max(
-        140,
-        Math.round((seedWidth * seedHeight) / (PIXEL_SIZE ** 2 * 150))
-      )
-    );
-
-    for (let i = 0; i < grainCount; i += 1) {
-      const x = snap(this.gardenBounds.x + 12 + nextGrainValue() * seedWidth);
-      const y = snap(this.gardenBounds.y + 12 + nextGrainValue() * seedHeight);
-      const color = palette.grain[
-        Math.floor(nextGrainValue() * palette.grain.length)
-      ];
-      const grainWidth =
-        nextGrainValue() < 0.16 ? PIXEL_SIZE * 3 : PIXEL_SIZE * 1.5;
-      gardenSurface.beginFill(color, 0.12 + nextGrainValue() * 0.12);
-      gardenSurface.drawEllipse(x, y, grainWidth, PIXEL_SIZE * 0.75);
-      gardenSurface.endFill();
-    }
     gardenArtwork.addChild(gardenSurface);
 
     this.rebuildPatternTexture(gardenArtwork);
@@ -751,42 +800,7 @@ export class GardenRenderer {
     this.gardenTextureSprite = new PIXI.Sprite(this.gardenTexture);
     this.gardenTextureSprite.eventMode = "none";
     this.app.stage.addChild(this.gardenTextureSprite);
-
-    const uiLayer = new PIXI.Container();
-    this.app.stage.addChild(uiLayer);
-    addText(uiLayer, this.state.title, margin, 16, {
-      fontFamily: PIXEL_ART.fontFamily,
-      fontSize: Math.min(24, Math.max(19, width * 0.052)),
-      fontWeight: "500",
-      fill: palette.ink
-    });
-    addText(
-      uiLayer,
-      this.state.readOnly ? this.state.summary : "砂地をタップして模様の起点を配置",
-      margin,
-      49,
-      {
-        fontFamily: PIXEL_ART.fontFamily,
-        fontSize: Math.min(13, Math.max(11, width * 0.031)),
-        fill: palette.secondaryInk
-      }
-    );
     if (this.state.readOnly) return this.renderGardenTexture();
-    this.timerStatusLabel = drawControls(
-      uiLayer,
-      margin,
-      height,
-      this.gardenBounds,
-      this.state,
-      this.callbacks
-    );
-    drawDecorationToolbar(
-      uiLayer,
-      margin,
-      this.gardenBounds,
-      this.state,
-      this.callbacks
-    );
     this.renderTimerFrame();
   }
 
@@ -828,7 +842,7 @@ export class GardenRenderer {
           toothOffset * LINE_SPACING,
           false
         );
-        graphics.lineStyle(LINE_WIDTH, palette.flowLine, SAND_LINE_ALPHA);
+        graphics.lineStyle(LINE_WIDTH, GARDEN_CONFIG.initialSandLine, SAND_LINE_ALPHA);
         graphics.moveTo(offsetPoints[0].x, offsetPoints[0].y);
         for (const point of offsetPoints) {
           const y = Math.max(
@@ -867,6 +881,32 @@ export class GardenRenderer {
           color: OBJECT_TYPES.stone.colors[decoration.variant % 4]
         };
         drawSmoothStone(graphics, stone);
+        continue;
+      }
+
+      if (decoration.type === "moss") {
+        graphics.beginFill(OBJECT_TYPES.moss.colors[decoration.variant % 2], 0.82);
+        graphics.drawEllipse(position.x, position.y, baseSize * 0.9, baseSize * 0.38);
+        graphics.endFill();
+        continue;
+      }
+
+      if (decoration.type === "lantern") {
+        graphics.beginFill(0x7f8378);
+        graphics.drawRect(position.x - baseSize * 0.42, position.y - baseSize * 0.18,
+          baseSize * 0.84, baseSize * 0.52);
+        graphics.endFill();
+        graphics.beginFill(GARDEN_CONFIG.roof);
+        graphics.drawPolygon([
+          position.x - baseSize * 0.58, position.y - baseSize * 0.18,
+          position.x, position.y - baseSize * 0.48,
+          position.x + baseSize * 0.58, position.y - baseSize * 0.18
+        ]);
+        graphics.endFill();
+        graphics.beginFill(palette.stoneDark);
+        graphics.drawRect(position.x - baseSize * 0.12, position.y + baseSize * 0.34,
+          baseSize * 0.24, baseSize * 0.32);
+        graphics.endFill();
         continue;
       }
 

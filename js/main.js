@@ -3,6 +3,8 @@ import {
   palette,
   SUBJECTS,
   OBJECT_TYPES,
+  ITEM_TYPES,
+  REWARD_CONFIG,
   TIMER_CONFIG
 } from "./config.js";
 import { GardenRenderer } from "./garden.js";
@@ -35,10 +37,72 @@ app.view.setAttribute(
 document.querySelector("#app").appendChild(app.view);
 
 const state = loadGarden();
+state.inventory ??= {};
+state.goalMinutes ??= REWARD_CONFIG.defaultGoalMinutes;
+state.dailyStudyMs ??= {};
+state.dailyGoalReached ??= {};
+state.rewardClaimedDates ??= [];
+state.pendingReward ??= null;
+state.awaitingStartPosition ??= false;
+
+function sumDailyStudyForState(key) {
+  let total = 0;
+  for (const timer of state.timers) {
+    const started = timer.startedAt;
+    const elapsed = timer.elapsedMs;
+    const end = started + elapsed;
+    let cursor = started;
+    while (cursor < end) {
+      const date = new Date(cursor);
+      const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
+      const segmentEnd = Math.min(end, next);
+      if (dayKey(date) === key) total += segmentEnd - cursor;
+      cursor = segmentEnd;
+    }
+  }
+  return total;
+}
+
+function checkReward() {
+  const key = dayKey(new Date());
+  const ms = sumDailyStudyForState(key);
+  state.dailyStudyMs[key] = ms;
+  if (ms >= state.goalMinutes * 60 * 1000) {
+    state.dailyGoalReached[key] = true;
+  }
+  if (
+    ms >= state.goalMinutes * 60 * 1000 &&
+    !state.rewardClaimedDates.includes(key) &&
+    !state.pendingReward
+  ) {
+    let roll = Math.random();
+    let reward = "lantern";
+    for (const [id, item] of Object.entries(ITEM_TYPES)) {
+      roll -= item.probability;
+      if (roll <= 0) {
+        reward = id;
+        break;
+      }
+    }
+    state.inventory[reward] = (state.inventory[reward] ?? 0) + 1;
+    state.rewardClaimedDates.push(key);
+    state.pendingReward = reward;
+    state.pendingRewardDate = key;
+    saveGarden(state);
+    navigation.openReward(reward);
+  } else {
+    saveGarden(state);
+  }
+}
 let garden;
 const gardenStage = new PIXI.Container();
 app.stage.addChild(gardenStage);
-const navigation = createNavigation(app, state, gardenStage, () => garden, saveGarden);
+const navigation = createNavigation(app, state, gardenStage, () => garden, saveGarden, {
+  currentTimerMs: () => isTimerRunning(state)
+    ? state.timerState.elapsedMs
+    : 0,
+  checkReward
+});
 const redraw = navigation.draw;
 
 function startTimer() {
@@ -84,6 +148,7 @@ function updateTimer() {
   timer.renderedProgress = update.toProgress;
 
   if (update.completed) {
+    checkReward();
     redraw();
     saveGarden(state);
     return;
@@ -92,6 +157,7 @@ function updateTimer() {
   const elapsedSecond = Math.floor(timer.elapsedMs / 1000);
   if (elapsedSecond !== timer.lastSavedSecond) {
     timer.lastSavedSecond = elapsedSecond;
+    checkReward();
     if (!gardenStage.visible) redraw();
     saveGarden(state);
   }
@@ -102,6 +168,11 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
   onAxisSelected(position) {
     state.axisPosition = position;
     state.startNotice = "";
+    if (state.awaitingStartPosition) {
+      state.awaitingStartPosition = false;
+      startTimer();
+      return;
+    }
     redraw();
     saveGarden(state);
   },
@@ -125,6 +196,9 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
     if (!Object.prototype.hasOwnProperty.call(OBJECT_TYPES, type)) {
       return;
     }
+    if ((state.inventory[type] ?? 0) <= 0) {
+      return;
+    }
     const objectType = OBJECT_TYPES[type];
     const randomSize =
       objectType.sizeRange[0] +
@@ -143,6 +217,9 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
       variant: Math.floor(Math.random() * 1000)
     });
     state.startNotice = "";
+    state.inventory[type] -= 1;
+    if (state.inventory[type] <= 0) delete state.inventory[type];
+    state.decorationSelection = null;
     redraw();
     saveGarden(state);
   },
@@ -167,6 +244,12 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
   onDecorationDelete() {
     if (!state.selectedDecorationId) {
       return;
+    }
+    const removed = state.decorations.find(
+      (decoration) => decoration.id === state.selectedDecorationId
+    );
+    if (removed) {
+      state.inventory[removed.type] = (state.inventory[removed.type] ?? 0) + 1;
     }
     state.decorations = state.decorations.filter(
       (decoration) => decoration.id !== state.selectedDecorationId

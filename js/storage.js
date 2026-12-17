@@ -1,8 +1,10 @@
 import {
   DEFAULT_SUBJECT,
   OBJECT_TYPES,
+  ITEM_TYPES,
   SUBJECTS,
-  TIMER_CONFIG
+  TIMER_CONFIG,
+  REWARD_CONFIG
 } from "./config.js";
 import {
   createLegacyPatternSeed,
@@ -61,8 +63,30 @@ function isValidDecoration(decoration) {
 export function saveGarden(state) {
   const now = new Date().getTime();
   const data = {
-    version: 3,
+    version: 4,
     durationMinutes: state.durationMinutes,
+    goalMinutes: Number.isFinite(state.goalMinutes)
+      ? state.goalMinutes
+      : REWARD_CONFIG.defaultGoalMinutes,
+    inventory: state.inventory && typeof state.inventory === "object"
+      ? { ...state.inventory }
+      : {},
+    dailyStudyMs: state.dailyStudyMs && typeof state.dailyStudyMs === "object"
+      ? { ...state.dailyStudyMs }
+      : {},
+    dailyGoalReached: state.dailyGoalReached && typeof state.dailyGoalReached === "object"
+      ? { ...state.dailyGoalReached }
+      : {},
+    rewardClaimedDates: Array.isArray(state.rewardClaimedDates)
+      ? [...state.rewardClaimedDates]
+      : [],
+    pendingReward: state.pendingReward &&
+      Object.prototype.hasOwnProperty.call(ITEM_TYPES, state.pendingReward)
+        ? state.pendingReward
+        : null,
+    lastTimerSetup: state.lastTimerSetup && typeof state.lastTimerSetup === "object"
+      ? { ...state.lastTimerSetup }
+      : null,
     selectedSubject: isValidSubject(state.selectedSubject)
       ? state.selectedSubject
       : DEFAULT_SUBJECT,
@@ -133,6 +157,12 @@ export function saveGarden(state) {
 export function loadGarden() {
   const state = {
     durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
+    goalMinutes: REWARD_CONFIG.defaultGoalMinutes,
+    inventory: {},
+    dailyStudyMs: {},
+    dailyGoalReached: {},
+    rewardClaimedDates: [],
+    lastTimerSetup: null,
     selectedSubject: DEFAULT_SUBJECT,
     axisPosition: null,
     startNotice: "",
@@ -163,7 +193,7 @@ export function loadGarden() {
   }
   if (
     !data ||
-    ![1, 2, 3].includes(data.version) ||
+    ![1, 2, 3, 4].includes(data.version) ||
     !Array.isArray(data.timers)
   ) {
     console.warn("保存された庭園データの形式が不正なため、初期状態で起動します。");
@@ -173,6 +203,56 @@ export function loadGarden() {
   state.durationMinutes = isValidDuration(data.durationMinutes)
     ? data.durationMinutes
     : TIMER_CONFIG.defaultDurationMinutes;
+  state.goalMinutes = Number.isInteger(data.goalMinutes) &&
+    data.goalMinutes >= 1 &&
+    data.goalMinutes <= 1440
+      ? data.goalMinutes
+      : REWARD_CONFIG.defaultGoalMinutes;
+  state.lastTimerSetup =
+    data.lastTimerSetup &&
+    isValidDuration(data.lastTimerSetup.durationMinutes) &&
+    isValidSubject(data.lastTimerSetup.subjectId)
+      ? {
+        durationMinutes: data.lastTimerSetup.durationMinutes,
+        subjectId: data.lastTimerSetup.subjectId
+      }
+      : null;
+  if (data.inventory && typeof data.inventory === "object") {
+    for (const type of Object.keys(ITEM_TYPES)) {
+      const count = data.inventory[type];
+      if (Number.isInteger(count) && count > 0) {
+        state.inventory[type] = count;
+      }
+    }
+  }
+  if (data.dailyStudyMs && typeof data.dailyStudyMs === "object") {
+    state.dailyStudyMs = Object.fromEntries(
+      Object.entries(data.dailyStudyMs).filter(
+        ([key, value]) =>
+          /^\d{4}-\d{2}-\d{2}$/.test(key) &&
+          Number.isFinite(value) &&
+          value >= 0
+      )
+    );
+  }
+  if (data.dailyGoalReached && typeof data.dailyGoalReached === "object") {
+    state.dailyGoalReached = Object.fromEntries(
+      Object.entries(data.dailyGoalReached).filter(
+        ([key, value]) =>
+          /^\d{4}-\d{2}-\d{2}$/.test(key) &&
+          typeof value === "boolean"
+      )
+    );
+  }
+  if (Array.isArray(data.rewardClaimedDates)) {
+    state.rewardClaimedDates = data.rewardClaimedDates.filter(
+      (key) => typeof key === "string" && /^\d{4}-\d{2}-\d{2}$/.test(key)
+    );
+  }
+  state.pendingReward =
+    Object.prototype.hasOwnProperty.call(ITEM_TYPES, data.pendingReward)
+      ? data.pendingReward
+      : null;
   state.selectedSubject = isValidSubject(data.selectedSubject)
     ? data.selectedSubject
     : DEFAULT_SUBJECT;
