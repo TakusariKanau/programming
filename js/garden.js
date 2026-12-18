@@ -473,7 +473,9 @@ export class GardenRenderer {
     const [fx,fy,fw,fh]=timer.frame ?? [0,0,1,1];
     const bounds = {x:full.x+fx*full.width,y:full.y+fy*full.height,
       width:fw*full.width,height:fh*full.height};
-    let spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
+    const fixedPitch = parameters.version === 2;
+    let passes = 1;
+    const spacing = fixedPitch ? SAND_LINE_SPACING / RAKE_TOOTH_OFFSETS.length : timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
     const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
     const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
     const shape = timer.widePattern && openSweep
@@ -483,9 +485,8 @@ export class GardenRenderer {
     const raw = createCenterline(motif,origin,timer.widePattern
       ? Math.min(bounds.width,bounds.height)*.88 : getPatternScale(timer,bounds));
     const projected = raw.map(this.plane.project);
-    if (parameters.version===2) {
-      // Area is close to arc length times four tooth spacings. Compensate
-      // for longer closed paths, with bounds for legibility and tight bends.
+    if (fixedPitch) {
+      // Cover more sand with adjacent four-tooth passes at the same pitch.
       const probe = fitPattern(projected,bounds,timer.axisPosition,closed,spacing);
       let length=0;
       for(let i=closed?0:1;i<probe.length;i++){
@@ -500,16 +501,19 @@ export class GardenRenderer {
       const knee=limit*.6;
       const extra=Math.max(0,desired-knee);
       const bounded=Math.min(desired,knee)+extra/(1+extra/(limit-knee));
-      spacing=Math.max(Math.min(2.6,limit),bounded);
+      passes = Math.max(1, Math.round(bounded / spacing));
     }
     const centerline = timer.widePattern
-      ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing) : projected;
+      ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing,passes) : projected;
     const offset = n => timer.widePattern
       ? createOffsetPath(centerline,n*spacing,closed)
       : createOffsetPath(raw,n*spacing,closed).map(this.plane.project);
     const geometry = {
-      spacing, centerline, edges: [-2,2].map(offset),
-      lines: RAKE_TOOTH_OFFSETS.map(offset), closed,
+      spacing, centerline, edges: [-2*passes,2*passes].map(offset),
+      lines: Array.from({length:passes}, (_,i) => {
+        const shift = (i - (passes-1)/2) * RAKE_TOOTH_OFFSETS.length;
+        return RAKE_TOOTH_OFFSETS.map(tooth => offset(shift + tooth));
+      }).flat(), closed,
       width: full.width, height: full.height
     };
     this.patternGeometryCache.set(timer, geometry);
@@ -530,7 +534,7 @@ export class GardenRenderer {
       return;
     }
     const subject = SUBJECTS[timer.subjectId] ?? SUBJECTS[DEFAULT_SUBJECT];
-    // Erase only the projected strip actually swept by the four teeth.
+    // Erase only the projected strip actually swept by all passes.
     const [left,right] = geometry.edges.map(path =>
       getPathSegment(path,fromProgress,toProgress,geometry.closed));
     const erase = this.patternEraseGraphic;
@@ -545,7 +549,7 @@ export class GardenRenderer {
       drawPolyline(
         this.patternRakeGraphic,
         getPathSegment(line, fromProgress, toProgress, geometry.closed),
-        timer.patternParameters.version===2 ? Math.min(3.6,1+geometry.spacing*.12) : timer.widePattern ? 1.8 : LINE_WIDTH,
+        timer.patternParameters.version===2 ? SAND_LINE_WIDTH : timer.widePattern ? 1.8 : LINE_WIDTH,
         subject.patternColor,
         SAND_LINE_ALPHA
       );
