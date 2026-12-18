@@ -1,3 +1,4 @@
+import { demoGardens } from "./demoGardens.js";
 import { itemArt } from "./itemArt.js";
 import {
   GARDEN_CONFIG,
@@ -45,6 +46,14 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   let itemOpen = false;
   let timerOpen = false;
   let settingsOpen = false;
+  let settingsFrame = 0;
+  let settingsY = null;
+  let samples = new Map();
+  function refreshSamples() {
+    const occupied=new Set([...state.timers.map(timerDay), ...state.decorations.map(item=>item.day)]);
+    samples=DEMO_MODE ? demoGardens(today,dayKey,occupied) : new Map();
+  }
+  refreshSamples();
   let rewardOpen = false;
   const layer = new Container();
   app.stage.addChild(layer);
@@ -142,6 +151,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       hit(container, centerX - 48, bottomY - 4, 96, bottomHeight, () => {
         state.selectedDecorationId = null;
         state.decorationSelection = null;
+        if (item.id !== "calendar") selectedDay=today;
         if (item.id === "calendar") {
           page = page === "calendar" ? "garden" : "calendar";
           animateDrawer = page === "calendar";
@@ -180,6 +190,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     }
     container.addChild(g);
     hit(container, x - 24, y - 24, 48, 48, () => {
+      settingsY=null;
       settingsOpen = !settingsOpen;
       itemOpen = false;
       timerOpen = false;
@@ -188,7 +199,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function drawStudyTotal(container, width) {
-    const todayTimers = state.timers.filter((timer) => timerDay(timer) === today);
+    const todayTimers = samples.get(selectedDay)?.timers ?? state.timers.filter((timer) => timerDay(timer) === selectedDay);
     let ms = sumTimers(todayTimers);
     const panelWidth = 150;
     const x = width - panelWidth - 18;
@@ -199,7 +210,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     icon.moveTo(x + 20, 30).lineTo(x + 20, 25);
     icon.moveTo(x + 20, 30).lineTo(x + 25, 32);
     container.addChild(icon);
-    const running = isTimerRunning(state);
+    const running = selectedDay===today && isTimerRunning(state);
     clockLabel = label(container,
       running ? formatRemainingTime(state.timerState).replace("残り ", "") : formatClock(ms),
       x + 86, 30, 16, GARDEN_CONFIG.ink, 0.5, true);
@@ -486,6 +497,11 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       }
       label(container, day, x, y - 5, 16,
         key === today ? GARDEN_CONFIG.ui : GARDEN_CONFIG.ink);
+      const sample=samples.get(key);
+      if(sample){
+        box(container,x-col*.46,y+6,col*.92,18,0xdcece2,9);
+        label(container,sample.badge,x,y+15,11,GARDEN_CONFIG.ink,.5,true);
+      }
       const ms = state.dailyStudyMs[key] ??
         sumTimers(state.timers.filter((timer) => timerDay(timer) === key));
       if (ms > 0) label(container, formatClock(ms), x, y + 18, 9, GARDEN_CONFIG.ink);
@@ -499,9 +515,9 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       });
     }
 
-    const monthlyTimers = state.timers.filter((timer) =>
+    const monthlyTimers = [...state.timers,...Array.from(samples.values()).flatMap(sample=>sample.timers)].filter((timer) =>
       timerDay(timer).slice(0, 7) === dayKey(month).slice(0, 7));
-    label(container, "月間合計", 18, height - 142, 12, GARDEN_CONFIG.secondaryInk, 0);
+    label(container, DEMO_MODE ? "月間合計（デモ含む）" : "月間合計", 18, height - 142, 12, GARDEN_CONFIG.secondaryInk, 0);
     label(container, formatClock(sumTimers(monthlyTimers)), 18, height - 116, 20,
       GARDEN_CONFIG.ink, 0, true);
     label(container, "科目別", 18, height - 82, 12, GARDEN_CONFIG.secondaryInk, 0);
@@ -513,11 +529,12 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function drawSettings(container, width, height) {
-    box(container, 0, 0, width, height, GARDEN_CONFIG.ui);
+    box(container,0,-24,width,height+24,GARDEN_CONFIG.ui,24);
+    hit(container,0,0,width,height,()=>{});
+    box(container,width/2-22,height-15,44,4,0xc6c8bd,2);
     label(container, "設定", width / 2, 28, 18, GARDEN_CONFIG.ink, 0.5, true);
     hit(container, 8, 8, 48, 40, () => {
-      settingsOpen = false;
-      draw();
+      closeSettings();
     });
     label(container, "‹ 戻る", 18, 28, 13, GARDEN_CONFIG.ink, 0);
 
@@ -547,6 +564,66 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     label(container, "本日のアイテム獲得", 20, 250, 13, GARDEN_CONFIG.secondaryInk, 0);
     label(container, state.rewardClaimedDates.includes(today) ? "獲得済み" : "未獲得",
       width - 20, 250, 14, GARDEN_CONFIG.ink, 1, true);
+    label(container,"モード",20,295,14,GARDEN_CONFIG.ink,0,true);
+    const locked=isTimerRunning(state);
+    const size=(width-48)/2;
+    for(const [index,name] of ["通常モード","デモモード"].entries()){
+      const x=20+index*(size+8);
+      const active=(index===1)===DEMO_MODE;
+      box(container,x,315,size,44,active?GARDEN_CONFIG.ink:0xece9df,15);
+      label(container,name,x+size/2,337,14,active?0xffffff:GARDEN_CONFIG.ink,.5,true);
+      if(!locked && !active) hit(container,x,315,size,44,()=>{
+        callbacks.switchMode(index===1);
+        selectedDay=today;
+        month=new Date(today.slice(0,7)+"-01T12:00:00");
+        refreshSamples();
+        draw();
+      });
+    }
+    label(container,locked?"計測が終わると切り替えられます":DEMO_MODE?
+      "秒単位のタイマー・各アイテム初期5個":"分単位のタイマー・通常の学習記録",
+      20,383,13,GARDEN_CONFIG.secondaryInk,0);
+    if(DEMO_MODE && !locked){
+      label(container,"カレンダーから完成した庭を見られます",20,410,13,GARDEN_CONFIG.ink,0);
+      const w=(width-52)/3;
+      let i=0;
+      for(const [key,sample] of samples){
+        const x=20+i++*(w+6);
+        box(container,x,427,w,52,0xe1eee4,12);
+        label(container,key.slice(5).replace("-","/"),x+w/2,441,11,GARDEN_CONFIG.secondaryInk);
+        label(container,sample.title,x+w/2,462,12,GARDEN_CONFIG.ink,.5,true);
+        hit(container,x,427,w,52,()=>{
+          selectedDay=key;
+          month=new Date(key.slice(0,7)+"-01T12:00:00");
+          closeSettings();
+        });
+      }
+    }
+  }
+
+  function closeSettings(){
+    settingsOpen=false;
+    settingsY=null;
+    draw();
+  }
+
+  function settingsDrawer(width,height){
+    const panelHeight=Math.round(height*2/3);
+    const scale=Math.min(1,panelHeight/505);
+    drawBackdrop(layer,width,height);
+    hit(layer,0,0,width,height,closeSettings);
+    const panel=layer.addChild(new Container());
+    panel.scale.set(scale);
+    drawSettings(panel,width/scale,panelHeight/scale);
+    const start=performance.now();
+    const from=settingsY ?? -panelHeight;
+    const step=now=>{
+      const t=Math.max(0,Math.min(1,(now-start)/260));
+      settingsY=from*(1-t)**3;
+      panel.y=settingsY;
+      if(t<1 && from!==0) settingsFrame=requestAnimationFrame(step);
+    };
+    step(start);
   }
 
   function drawReward(container, width, height) {
@@ -585,6 +662,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     }
     app.view.onwheel = null;
 
+    cancelAnimationFrame(settingsFrame);
     cancelAnimationFrame(drawerFrame);
     clockLabel = null;
     stage.visible = true;
@@ -594,8 +672,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
         ...state,
         readOnly: selectedDay !== today,
         tabHeight: navHeight(),
-        timers: state.timers.filter((timer) => timerDay(timer) === selectedDay),
-        decorations: state.decorations.filter((item) =>
+        timers: samples.get(selectedDay)?.timers ?? state.timers.filter((timer) => timerDay(timer) === selectedDay),
+        decorations: samples.get(selectedDay)?.decorations ?? state.decorations.filter((item) =>
           (item.day ?? today) === selectedDay),
         title: "",
         summary: ""
@@ -606,12 +684,23 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     stage.eventMode = page==="calendar" || itemOpen || timerOpen || settingsOpen ||
       state.pendingReward || selectedDay!==today ? "none" : "static";
     if (settingsOpen) {
-      drawSettings(layer,width,height);
+      settingsDrawer(width,height);
       return;
     }
     drawSettingsButton(layer,width);
     drawStudyTotal(layer,width);
-    drawTimerNotice(layer,width);
+    if (selectedDay!==today) {
+      const sample=samples.get(selectedDay);
+      const title=selectedDay.slice(5).replace("-","/")+(sample?"  "+sample.title:" の庭");
+      box(layer,12,60,width-24,38,GARDEN_CONFIG.ui,19,.96);
+      label(layer,title,25,79,14,GARDEN_CONFIG.ink,0,true);
+      label(layer,"今日の庭へ  ›",width-26,79,13,GARDEN_CONFIG.ink,1);
+      hit(layer,width-140,58,130,44,()=>{
+        selectedDay=today;
+        month=new Date(today.slice(0,7)+"-01T12:00:00");
+        draw();
+      });
+    } else drawTimerNotice(layer,width);
     const available = height-navHeight();
     if (page==="calendar") {
       drawBackdrop(layer,width,available);
@@ -655,12 +744,13 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       today = dayKey(new Date());
     },
     checkDate: () => {
-      if (clockLabel && isTimerRunning(state)) {
+      if (clockLabel && selectedDay===today && isTimerRunning(state)) {
         clockLabel.text = formatRemainingTime(state.timerState).replace("残り ", "");
       }
       const now = dayKey(new Date());
       if (now !== today) {
         today = now;
+        refreshSamples();
         selectedDay = now;
         month = new Date(`${now.slice(0, 7)}-01T12:00:00`);
         draw();

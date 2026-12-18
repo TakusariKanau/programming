@@ -178,15 +178,24 @@ export const PATTERN_CONFIG = Object.freeze({
   ])
 });
 
-export const DEMO_MODE = true;
+const modeKey = "garden-play-mode";
+export let DEMO_MODE = false;
+try { DEMO_MODE = globalThis.localStorage?.getItem(modeKey) === "demo"; }
+catch { /* Storage is unavailable in some private browsers. */ }
+
+export function setDemoMode(enabled) {
+  DEMO_MODE = enabled;
+  try { globalThis.localStorage?.setItem(modeKey,enabled ? "demo" : "normal"); }
+  catch { /* Keep the selection for this session. */ }
+}
 
 export const TIMER_CONFIG = Object.freeze({
   minimumDurationMinutes: 1,
   maximumDurationMinutes: 240,
   defaultDurationMinutes: 25,
-  durationUnit: DEMO_MODE ? "秒" : "分",
-  durationUnitMs: DEMO_MODE ? 1000 : 60 * 1000,
-  storageKey: "kare-sansui-garden-v1"
+  get durationUnit() { return DEMO_MODE ? "秒" : "分"; },
+  get durationUnitMs() { return DEMO_MODE ? 1000 : 60000; },
+  get storageKey() { return DEMO_MODE ? "kare-sansui-demo-v1" : "kare-sansui-garden-v1"; }
 });
 
 // Relative to the visible bounds of the standard stone, excluding shadows.

@@ -1,5 +1,6 @@
 import {
   DEFAULT_SUBJECT,
+  DEMO_MODE,
   OBJECT_TYPES,
   ITEM_TYPES,
   SUBJECTS,
@@ -68,8 +69,8 @@ export function saveGarden(state) {
     goalMinutes: Number.isFinite(state.goalMinutes)
       ? state.goalMinutes
       : REWARD_CONFIG.defaultGoalMinutes,
-    inventory: state.regularInventory ?? state.inventory ?? {},
-    demoInventory: state.regularInventory ? state.inventory : state.demoInventory,
+    inventory: state.inventory ?? {},
+    demoInventory: state.demoInventory,
     dailyStudyMs: state.dailyStudyMs && typeof state.dailyStudyMs === "object"
       ? { ...state.dailyStudyMs }
       : {},
@@ -158,7 +159,7 @@ export function loadGarden() {
   const state = {
     durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
     goalMinutes: REWARD_CONFIG.defaultGoalMinutes,
-    inventory: {},
+    inventory: DEMO_MODE ? Object.fromEntries(Object.keys(ITEM_TYPES).map(id=>[id,5])) : {},
     dailyStudyMs: {},
     dailyGoalReached: {},
     rewardClaimedDates: [],
@@ -219,6 +220,7 @@ export function loadGarden() {
       : null;
   state.demoInventory = data.demoInventory;
   if (data.inventory && typeof data.inventory === "object") {
+    state.inventory = {};
     for (const type of Object.keys(ITEM_TYPES)) {
       const count = data.inventory[type];
       if (Number.isInteger(count) && count > 0) {

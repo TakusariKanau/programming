@@ -1,6 +1,6 @@
 import { dayKey, createNavigation } from "./navigation.js";
 import {
-  DEMO_MODE,
+  setDemoMode,
   palette,
   SUBJECTS,
   OBJECT_TYPES,
@@ -38,14 +38,6 @@ app.view.setAttribute(
 document.querySelector("#app").appendChild(app.view);
 
 const state = loadGarden();
-state.inventory ??= {};
-if (DEMO_MODE) {
-  state.regularInventory = state.inventory;
-  state.inventory = state.demoInventory ?? Object.fromEntries(
-    Object.keys(ITEM_TYPES).map(type => [type, 5])
-  );
-  saveGarden(state);
-}
 state.goalMinutes ??= REWARD_CONFIG.defaultGoalMinutes;
 state.dailyStudyMs ??= {};
 state.dailyGoalReached ??= {};
@@ -109,7 +101,15 @@ const navigation = createNavigation(app, state, gardenStage, () => garden, saveG
   currentTimerMs: () => isTimerRunning(state)
     ? state.timerState.elapsedMs
     : 0,
-  checkReward
+  checkReward,
+  switchMode(enabled) {
+    if (isTimerRunning(state)) return;
+    saveGarden(state);
+    setDemoMode(enabled);
+    const next = loadGarden();
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state,next,{selectedDecorationId:null,decorationSelection:null,awaitingStartPosition:false});
+  }
 });
 const redraw = navigation.draw;
 

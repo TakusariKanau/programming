@@ -469,7 +469,10 @@ export class GardenRenderer {
 
     const parameters = timer.patternParameters;
     const closed = isClosedPattern(parameters.type);
-    const bounds = this.gardenBounds;
+    const full = this.gardenBounds;
+    const [fx,fy,fw,fh]=timer.frame ?? [0,0,1,1];
+    const bounds = {x:full.x+fx*full.width,y:full.y+fy*full.height,
+      width:fw*full.width,height:fh*full.height};
     let spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
     const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
     const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
@@ -507,7 +510,7 @@ export class GardenRenderer {
     const geometry = {
       spacing, centerline, edges: [-2,2].map(offset),
       lines: RAKE_TOOTH_OFFSETS.map(offset), closed,
-      width: bounds.width, height: bounds.height
+      width: full.width, height: full.height
     };
     this.patternGeometryCache.set(timer, geometry);
     return geometry;
@@ -728,7 +731,7 @@ export class GardenRenderer {
       const rigid = ["stone","moss"].includes(item.type);
       const radius = scale * (item.type === "stone" ? .087 : .052) * item.size * this.plane.scale(pos.y);
       const art = itemArt(container,item.type,pos.x,pos.y,radius,rigid ? 0 : item.rotation,true);
-      art.mask = gardenMask;
+      if (item.type !== "stone") art.mask = gardenMask;
     }
   }
 
