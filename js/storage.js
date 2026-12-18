@@ -151,13 +151,15 @@ export function saveGarden(state) {
       TIMER_CONFIG.storageKey,
       JSON.stringify(data)
     );
+    return true;
   } catch (error) {
     console.error("庭園データを保存できませんでした。", error);
+    return false;
   }
 }
 
-export function loadGarden() {
-  const state = {
+function freshGarden() {
+  return {
     firstVisitAt: Date.now(),
     durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
     goalMinutes: REWARD_CONFIG.defaultGoalMinutes,
@@ -175,6 +177,20 @@ export function loadGarden() {
     decorationSelection: null,
     selectedDecorationId: null
   };
+}
+
+// Replace the active save atomically, keeping the renderer’s shared reference.
+export function resetGarden(state) {
+  if (isTimerRunning(state)) return false;
+  const fresh = freshGarden();
+  if (!saveGarden(fresh)) return false;
+  for (const key of Object.keys(state)) delete state[key];
+  Object.assign(state, fresh, {awaitingStartPosition:false});
+  return true;
+}
+
+export function loadGarden() {
+  const state = freshGarden();
   let serialized;
 
   try {

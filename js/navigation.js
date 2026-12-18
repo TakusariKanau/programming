@@ -1,3 +1,4 @@
+import { resetGarden } from "./storage.js";
 import { hasVisitors } from "./visitors.js";
 import { playClick, initMusic, musicStatus, toggleMusic } from "./bgm.js";
 import { demoGardens } from "./demoGardens.js";
@@ -58,6 +59,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
   refreshSamples();
   let demoReceipt = false;
+  let resetDialog = null;
   const layer = new Container();
   app.stage.addChild(layer);
 
@@ -633,6 +635,53 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
         });
       }
     }
+    const resetY = DEMO_MODE && !locked ? 492 : 413;
+    box(container,20,resetY,width-40,44,locked ? 0xebe8df : 0xfbe5da,14);
+    label(container,locked ? "計測中はリセットできません" : "データをリセット",
+      width/2,resetY+22,14,locked ? GARDEN_CONFIG.secondaryInk : 0xa23929,.5,true);
+    if (!locked) hit(container,20,resetY,width-40,44,()=>{
+      resetDialog = "confirm";
+      draw();
+    });
+  }
+
+  function drawResetDialog(width,height) {
+    drawBackdrop(layer,width,height);
+    hit(layer,0,0,width,height);
+    const w=Math.min(342,width-24), x=(width-w)/2, y=(height-244)/2;
+    const mode=DEMO_MODE ? "デモモード" : "通常モード";
+    box(layer,x,y,w,244,GARDEN_CONFIG.ui,22);
+    const close=()=>{ resetDialog=null; draw(); };
+    if (resetDialog==="done") {
+      label(layer,"リセットしました",width/2,y+73,18,GARDEN_CONFIG.ink,.5,true);
+      label(layer,mode+"を初期状態に戻しました",width/2,y+112,14,GARDEN_CONFIG.ink);
+      box(layer,x+24,y+172,w-48,46,GARDEN_CONFIG.ink,16);
+      label(layer,"庭に戻る",width/2,y+195,15,0xffffff,.5,true);
+      hit(layer,x+24,y+172,w-48,46,()=>{resetDialog=null; closeSettings();});
+      return;
+    }
+    label(layer,mode+"をリセットしますか？",width/2,y+34,16,GARDEN_CONFIG.ink,.5,true);
+    const lines=["このモードの学習記録と庭をすべて消し、",
+      "所持品・目標時間・タイマーを初期化します。",
+      "もう一方のモードとBGM設定は残ります。"];
+    lines.forEach((line,i)=>label(layer,line,width/2,y+71+23*i,Math.min(13,(w-20)/line.length),GARDEN_CONFIG.ink));
+    label(layer,resetDialog==="error" ? "保存できませんでした。データは残っています" : "この操作は取り消せません。",
+      width/2,y+150,12,0xa23929,.5,true);
+    const bw=(w-48)/2;
+    box(layer,x+18,y+178,bw,46,0xebe8df,15);
+    label(layer,"キャンセル",x+18+bw/2,y+201,14,GARDEN_CONFIG.ink,.5,true);
+    hit(layer,x+18,y+178,bw,46,close);
+    box(layer,width/2+6,y+178,bw,46,0xad4032,15);
+    label(layer,"リセットする",width/2+6+bw/2,y+201,14,0xffffff,.5,true);
+    hit(layer,width/2+6,y+178,bw,46,()=>{
+      if (!resetGarden(state)) { resetDialog="error"; draw(); return; }
+      selectedDay=today;
+      page="garden";
+      month=new Date(today.slice(0,7)+"-01T12:00:00");
+      refreshSamples();
+      resetDialog="done";
+      draw();
+    });
   }
 
   function closeSettings(){
@@ -643,7 +692,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
 
   function settingsDrawer(width,height){
     const panelHeight=Math.round(height*2/3);
-    const scale=Math.min(1,panelHeight/505);
+    const scale=Math.min(1,panelHeight/560);
     drawBackdrop(layer,width,height);
     hit(layer,0,0,width,height,closeSettings);
     const panel=layer.addChild(new Container());
@@ -723,6 +772,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     if (settingsOpen) {
       settingsDrawer(width,height);
       if (demoReceipt) drawReward(layer,width,height);
+      if (resetDialog) drawResetDialog(width,height);
       return;
     }
     drawSettingsButton(layer,width);
