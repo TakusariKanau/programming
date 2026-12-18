@@ -69,6 +69,7 @@ function checkReward() {
   const key = dayKey(new Date());
   const ms = sumDailyStudyForState(key);
   state.dailyStudyMs[key] = ms;
+  if (DEMO_MODE) return;
   if (ms >= state.goalMinutes * 60 * 1000) {
     state.dailyGoalReached[key] = true;
   }
@@ -80,6 +81,7 @@ function checkReward() {
     let roll = Math.random();
     let reward = "lantern";
     for (const [id, item] of Object.entries(ITEM_TYPES)) {
+      if (!item.probability) continue;
       roll -= item.probability;
       if (roll <= 0) {
         reward = id;

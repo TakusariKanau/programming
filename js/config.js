@@ -35,6 +35,7 @@ export const GARDEN_CONFIG = Object.freeze({
 
 export const ITEM_TYPES = Object.freeze({
   stone: Object.freeze({ label: "石", color: 0x85877d, probability: 0.30 }),
+  fallenLeaf: Object.freeze({ label: "落ち葉", color: 0xd98942, probability: 0 }),
   maple: Object.freeze({ label: "紅葉", color: 0xb47e67, probability: 0.25 }),
   ginkgo: Object.freeze({ label: "イチョウ", color: 0xc3b678, probability: 0.20 }),
   cherry: Object.freeze({ label: "桜", color: 0xd5aaa8, probability: 0.15 }),
@@ -99,6 +100,11 @@ export const OBJECT_TYPES = Object.freeze({
     icon: "石",
     sizeRange: Object.freeze([0.8, 1.35]),
     colors: Object.freeze([0x85877d, 0x777b72, 0x686b63, 0xaaa18f])
+  }),
+  fallenLeaf: Object.freeze({
+    label: "落ち葉", icon: "葉",
+    sizeRange: Object.freeze([0.8, 1.15]),
+    colors: Object.freeze([0xd98942, 0xf3b654])
   }),
   maple: Object.freeze({
     label: "モミジ",
