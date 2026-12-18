@@ -216,13 +216,6 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       x + 86, 30, 16, GARDEN_CONFIG.ink, 0.5, true);
   }
 
-  function drawTimerNotice(container, width) {
-    if (!timerOpen && state.awaitingStartPosition && page === "garden") {
-      box(container, width / 2 - 150, 62, 300, 34, GARDEN_CONFIG.ink, 17, 0.82);
-      label(container, "砂地をタップして開始位置を決める", width / 2, 79, 13, GARDEN_CONFIG.ui);
-    }
-  }
-
   function drawBackdrop(container, width, height) {
     box(container, 0, 0, width, height, 0x244d3c, 0, 0.28);
   }
@@ -231,9 +224,13 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     const popupWidth = Math.min(336, width - 32);
     const popupHeight = 382;
     const x = (width - popupWidth) / 2;
-    const y = Math.max(4, (height - navHeight() - popupHeight) / 2);
+    const y = 4;
     drawBackdrop(container, width, height);
+    hit(container, x, y, popupWidth, popupHeight, () => {});
     box(container, x, y, popupWidth, popupHeight, GARDEN_CONFIG.ui, 24);
+    label(container, state.awaitingStartPosition ? "砂地をタップすると開始します" :
+      state.axisPosition ? "開始地点を変更するには砂地をタップ" : "砂地をタップして開始地点を選択",
+      width/2, y+300, 13, GARDEN_CONFIG.ink);
 
     label(container, "集中タイマー", width / 2, y + 30, 18, GARDEN_CONFIG.ink, 0.5, true);
     hit(container, x + popupWidth - 48, y + 6, 42, 42, () => {
@@ -327,8 +324,12 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       state.durationMinutes = duration;
       state.selectedSubject = selectedSubject;
       state.lastTimerSetup = { durationMinutes: duration, subjectId: selectedSubject };
+      if (state.axisPosition) {
+        timerOpen = false;
+        callbacks.startTimer();
+        return;
+      }
       state.awaitingStartPosition = true;
-      timerOpen = false;
       save(state);
       draw();
     });
@@ -650,6 +651,10 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   }
 
   function draw() {
+    if (!timerOpen) {
+      state.axisPosition = null;
+      state.awaitingStartPosition = false;
+    }
     const host = document.querySelector("#app");
     const style = getComputedStyle(host);
     const width = host.clientWidth;
@@ -681,7 +686,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       garden.draw();
     }
 
-    stage.eventMode = page==="calendar" || itemOpen || timerOpen || settingsOpen ||
+    stage.eventMode = page==="calendar" || itemOpen || settingsOpen ||
       state.pendingReward || selectedDay!==today ? "none" : "static";
     if (settingsOpen) {
       settingsDrawer(width,height);
@@ -700,7 +705,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
         month=new Date(today.slice(0,7)+"-01T12:00:00");
         draw();
       });
-    } else drawTimerNotice(layer,width);
+    }
     const available = height-navHeight();
     if (page==="calendar") {
       drawBackdrop(layer,width,available);
@@ -733,6 +738,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
 
   return {
     draw,
+    timerIsOpen: () => timerOpen,
+    closeTimer: () => { timerOpen = false; },
     showingTimer: () => selectedDay === timerDay(state.timerState),
     openReward: (type) => {
       state.pendingReward = type;

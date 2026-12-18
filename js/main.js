@@ -98,6 +98,7 @@ let garden;
 const gardenStage = new PIXI.Container();
 app.stage.addChild(gardenStage);
 const navigation = createNavigation(app, state, gardenStage, () => garden, saveGarden, {
+  startTimer,
   currentTimerMs: () => isTimerRunning(state)
     ? state.timerState.elapsedMs
     : 0,
@@ -178,10 +179,11 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
       state.selectedDecorationId = null;
       if (!state.awaitingStartPosition) { redraw(); return; }
     }
+    if (!navigation.timerIsOpen()) return;
     state.axisPosition = position;
     state.startNotice = "";
     if (state.awaitingStartPosition) {
-      state.awaitingStartPosition = false;
+      navigation.closeTimer();
       startTimer();
       return;
     }
