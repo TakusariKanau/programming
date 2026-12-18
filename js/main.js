@@ -22,9 +22,13 @@ if (!PIXI) {
   throw new Error("PixiJSを読み込めませんでした。");
 }
 
+const usePhoneFrame = window.matchMedia("(min-width: 600px), (orientation: landscape)").matches;
+const frameWidth = usePhoneFrame ? 393 : window.innerWidth;
+const frameHeight = usePhoneFrame ? 852 : window.innerHeight;
+
 const app = new PIXI.Application({
-  width: window.innerWidth,
-  height: window.innerHeight,
+  width: frameWidth,
+  height: frameHeight,
   backgroundColor: palette.background,
   antialias: true,
   roundPixels: false,

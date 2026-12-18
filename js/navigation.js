@@ -737,8 +737,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     state.axisPosition = null;
     const host = document.querySelector("#app");
     const style = getComputedStyle(host);
-    const width = host.clientWidth;
-    const height = host.clientHeight - parseFloat(style.paddingTop);
+    const width = Number(style.getPropertyValue('--garden-width')) || host.clientWidth;
+    const height = Number(style.getPropertyValue('--garden-height')) || (host.clientHeight - parseFloat(style.paddingTop));
     if (app.screen.width !== width || app.screen.height !== height) {
       app.renderer.resize(width, height);
     }
