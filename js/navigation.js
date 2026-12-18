@@ -585,13 +585,13 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       20,383,13,GARDEN_CONFIG.secondaryInk,0);
     if(DEMO_MODE && !locked){
       label(container,"カレンダーから完成した庭を見られます",20,410,13,GARDEN_CONFIG.ink,0);
-      const w=(width-52)/3;
+      const w=(width-40-6*(samples.size-1))/samples.size;
       let i=0;
       for(const [key,sample] of samples){
         const x=20+i++*(w+6);
         box(container,x,427,w,52,0xe1eee4,12);
         label(container,key.slice(5).replace("-","/"),x+w/2,441,11,GARDEN_CONFIG.secondaryInk);
-        label(container,sample.title,x+w/2,462,12,GARDEN_CONFIG.ink,.5,true);
+        label(container,sample.title,x+w/2,462,Math.min(12,(w-6)/sample.title.length),GARDEN_CONFIG.ink,.5,true);
         hit(container,x,427,w,52,()=>{
           selectedDay=key;
           month=new Date(key.slice(0,7)+"-01T12:00:00");
