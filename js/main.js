@@ -1,5 +1,6 @@
 import { dayKey, createNavigation } from "./navigation.js";
 import {
+  DEMO_MODE,
   setDemoMode,
   palette,
   SUBJECTS,
@@ -103,6 +104,11 @@ const navigation = createNavigation(app, state, gardenStage, () => garden, saveG
     ? state.timerState.elapsedMs
     : 0,
   checkReward,
+  skipTimer() {
+    if (!DEMO_MODE || !isTimerRunning(state)) return;
+    state.timerState.elapsedMs = state.timerState.durationMs;
+    updateTimer();
+  },
   switchMode(enabled) {
     if (isTimerRunning(state)) return;
     saveGarden(state);

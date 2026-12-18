@@ -216,6 +216,12 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     clockLabel = label(container,
       running ? formatRemainingTime(state.timerState).replace("残り ", "") : formatClock(ms),
       x + 86, 30, 16, GARDEN_CONFIG.ink, 0.5, true);
+    if (running && DEMO_MODE && page === "garden" && !state.pendingReward) {
+      const left = width - 114;
+      box(container, left, 56, 96, 36, GARDEN_CONFIG.ink, 18, .94);
+      label(container, "スキップ", left + 48, 74, 14, GARDEN_CONFIG.ui, .5, true);
+      hit(container, left, 52, 96, 44, callbacks.skipTimer);
+    }
   }
 
   function drawBackdrop(container, width, height) {
