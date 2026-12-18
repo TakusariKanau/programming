@@ -43,7 +43,8 @@ state.dailyStudyMs ??= {};
 state.dailyGoalReached ??= {};
 state.rewardClaimedDates ??= [];
 state.pendingReward ??= null;
-state.awaitingStartPosition ??= false;
+state.awaitingStartPosition = false;
+state.axisPosition = null;
 
 function sumDailyStudyForState(key) {
   let total = 0;
@@ -98,7 +99,6 @@ let garden;
 const gardenStage = new PIXI.Container();
 app.stage.addChild(gardenStage);
 const navigation = createNavigation(app, state, gardenStage, () => garden, saveGarden, {
-  startTimer,
   currentTimerMs: () => isTimerRunning(state)
     ? state.timerState.elapsedMs
     : 0,
@@ -179,16 +179,10 @@ garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, stat
       state.selectedDecorationId = null;
       if (!state.awaitingStartPosition) { redraw(); return; }
     }
-    if (!navigation.timerIsOpen()) return;
+    if (!state.awaitingStartPosition) return;
+    state.awaitingStartPosition = false;
     state.axisPosition = position;
-    state.startNotice = "";
-    if (state.awaitingStartPosition) {
-      navigation.closeTimer();
-      startTimer();
-      return;
-    }
-    redraw();
-    saveGarden(state);
+    startTimer();
   },
   onDecorationSelectionChange(type) {
     if (isTimerRunning(state)) {

@@ -7,12 +7,17 @@ export function demoGardens(today, dayKey, occupied) {
   function add(title, badge, patterns, items) {
     do { cursor.setDate(cursor.getDate()-1); } while (occupied.has(dayKey(cursor)));
     const day=dayKey(cursor);
-    const timers=patterns.map(([seed,subjectId,minutes,frame],index)=>({
-      startedAt:cursor.getTime()+index*(patterns.length>12?1800000:3600000),
-      durationMinutes:minutes, elapsedMs:minutes*60000, durationMs:minutes*60000,
-      axisPosition:{x:.5,y:.5}, progress:1, completed:true, widePattern:true,
-      patternParameters:rollPattern(seed), subjectId, frame
-    }));
+    let nextStart=cursor.getTime();
+    const timers=patterns.map(([seed,subjectId,minutes,frame])=>{
+      const startedAt=nextStart;
+      nextStart+=minutes*60000;
+      return {
+        startedAt,
+        durationMinutes:minutes, elapsedMs:minutes*60000, durationMs:minutes*60000,
+        axisPosition:{x:.5,y:.5}, progress:1, completed:true, widePattern:true,
+        patternParameters:rollPattern(seed), subjectId, frame
+      };
+    });
     const decorations=items.map(([type,x,y,size=1,rotation=0],i)=>({
       id:"sample-"+i,type,x,y,size,rotation,day,variant:0
     }));
@@ -32,23 +37,23 @@ export function demoGardens(today, dayKey, occupied) {
   ],[["cherry",.8,.21,.88],["cherry",.87,.29,.65,.4],["stone",.15,.8,1.1],["moss",.22,.83,.82]]);
   // Draw the rare shapes last so both silhouettes stay visible.
   add("にぎやかな庭","全部",[
-    [11,"science",12,[0,.01,1,.16]],
-    [5,"socialStudies",14,[.02,.14,.61,.18]],
-    [10,"mathematics",12,[.38,.26,.62,.22]],
-    [18,"science",16,[0,.44,1,.16]],
-    [8,"japanese",12,[.02,.61,.55,.21]],
-    [9,"socialStudies",12,[.42,.75,.58,.19]],
-    [10,"science",12,[0,.84,.78,.16]],
-    [1,"mathematics",23,[.02,.03,.26,.21]],
-    [2,"japanese",20,[.69,.04,.28,.23]],
-    [3,"science",22,[.55,.25,.23,.19]],
-    [4,"socialStudies",24,[.79,.39,.2,.16]],
-    [6,"science",20,[.01,.47,.23,.2]],
-    [7,"mathematics",22,[.24,.59,.28,.23]],
-    [12,"japanese",18,[.04,.77,.23,.2]],
-    [13,"mathematics",21,[.75,.81,.24,.18]],
-    [35,"socialStudies",26,[.12,.16,.44,.39]],
-    [307,"japanese",26,[.49,.49,.45,.37]]
+    [11,"science",28,[0,.01,1,.33]],
+    [5,"socialStudies",6,[.03,.08,.36,.11]],
+    [10,"mathematics",17,[.26,.18,.74,.32]],
+    [18,"science",8,[0,.42,.82,.12]],
+    [8,"japanese",19,[0,.51,.55,.35]],
+    [9,"socialStudies",7,[.58,.66,.42,.12]],
+    [10,"science",26,[0,.71,1,.29]],
+    [1,"mathematics",9,[.025,.025,.16,.13]],
+    [2,"japanese",44,[.54,.015,.44,.36]],
+    [3,"science",12,[.67,.13,.18,.12]],
+    [4,"socialStudies",15,[.83,.39,.15,.11]],
+    [6,"science",7,[.01,.45,.13,.12]],
+    [7,"mathematics",38,[.04,.56,.43,.39]],
+    [12,"japanese",10,[.13,.69,.21,.16]],
+    [13,"mathematics",20,[.71,.84,.27,.15]],
+    [35,"socialStudies",26,[.125,.115,.42,.4]],
+    [307,"japanese",26,[.46,.435,.51,.43]]
   ],[]);
   return samples;
 }
