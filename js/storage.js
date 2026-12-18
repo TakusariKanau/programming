@@ -65,6 +65,7 @@ export function saveGarden(state) {
   const now = new Date().getTime();
   const data = {
     version: 4,
+    firstVisitAt: state.firstVisitAt,
     durationMinutes: state.durationMinutes,
     goalMinutes: Number.isFinite(state.goalMinutes)
       ? state.goalMinutes
@@ -157,6 +158,7 @@ export function saveGarden(state) {
 
 export function loadGarden() {
   const state = {
+    firstVisitAt: Date.now(),
     durationMinutes: TIMER_CONFIG.defaultDurationMinutes,
     goalMinutes: REWARD_CONFIG.defaultGoalMinutes,
     inventory: DEMO_MODE ? Object.fromEntries(Object.keys(ITEM_TYPES).map(id=>[id,5])) : {},
@@ -201,6 +203,7 @@ export function loadGarden() {
     return state;
   }
 
+  if (Number.isFinite(data.firstVisitAt)) state.firstVisitAt = data.firstVisitAt;
   state.durationMinutes = isValidDuration(data.durationMinutes)
     ? data.durationMinutes
     : TIMER_CONFIG.defaultDurationMinutes;

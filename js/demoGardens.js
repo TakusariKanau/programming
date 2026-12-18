@@ -4,7 +4,7 @@ import { rollPattern } from "./timer.js";
 export function demoGardens(today, dayKey, occupied) {
   const samples = new Map();
   const cursor = new Date(today+"T12:00:00");
-  function add(title, badge, patterns, items) {
+  function add(title, badge, patterns, items, visitors = false) {
     do { cursor.setDate(cursor.getDate()-1); } while (occupied.has(dayKey(cursor)));
     const day=dayKey(cursor);
     let nextStart=cursor.getTime();
@@ -21,7 +21,7 @@ export function demoGardens(today, dayKey, occupied) {
     const decorations=items.map(([type,x,y,size=1,rotation=0],i)=>({
       id:"sample-"+i,type,x,y,size,rotation,day,variant:0
     }));
-    samples.set(day,{title,badge,timers,decorations});
+    samples.set(day,{title,badge,timers,decorations,visitors});
   }
   // Deterministic seeds for the same four-tooth generator used during study.
   add("丸と線","丸と線",[
@@ -55,5 +55,6 @@ export function demoGardens(today, dayKey, occupied) {
     [35,"socialStudies",26,[.125,.115,.42,.4]],
     [307,"japanese",26,[.46,.435,.51,.43]]
   ],[]);
+  add("足あと","足あと",[],[],true);
   return samples;
 }
