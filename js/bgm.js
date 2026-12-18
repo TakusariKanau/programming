@@ -27,13 +27,40 @@ async function loadSound() {
   throw new Error("音源を読み込めませんでした");
 }
 
+function audioContext() {
+  context ??= new (window.AudioContext || window.webkitAudioContext)();
+  return context;
+}
+
+// A short, soft wooden tap. Keep effects independent of the music switch.
+export async function playClick() {
+  try {
+    const audio = audioContext();
+    if (audio.state !== "running") await audio.resume();
+    const now = audio.currentTime;
+    const tone = audio.createOscillator();
+    const gain = audio.createGain();
+    tone.frequency.setValueAtTime(1250, now);
+    tone.frequency.exponentialRampToValueAtTime(470, now + .028);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(.085, now + .0015);
+    gain.gain.exponentialRampToValueAtTime(.0001, now + .052);
+    tone.connect(gain);
+    gain.connect(audio.destination);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+    tone.start(now);
+    tone.stop(now + .055);
+  } catch {
+    // Buttons remain usable when audio playback is unavailable.
+  }
+}
+
 async function play() {
   const id = ++request;
   status = "…";
   try {
     // Unlock audio directly in the tap handler, before loading the file.
-    context ??= new (window.AudioContext || window.webkitAudioContext)();
-    await context.resume();
+    await audioContext().resume();
     buffer ??= loadSound().catch(error => { buffer = null; throw error; });
     const sound = await buffer;
     if (id !== request) return;
