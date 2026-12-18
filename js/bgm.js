@@ -43,7 +43,7 @@ export async function playClick() {
     tone.frequency.setValueAtTime(1250, now);
     tone.frequency.exponentialRampToValueAtTime(470, now + .028);
     gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(.085, now + .0015);
+    gain.gain.linearRampToValueAtTime(.16, now + .0015);
     gain.gain.exponentialRampToValueAtTime(.0001, now + .052);
     tone.connect(gain);
     gain.connect(audio.destination);

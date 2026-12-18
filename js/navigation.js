@@ -1,3 +1,4 @@
+import { hasVisitors } from "./visitors.js";
 import { playClick, initMusic, musicStatus, toggleMusic } from "./bgm.js";
 import { demoGardens } from "./demoGardens.js";
 import { itemArt } from "./itemArt.js";
@@ -623,7 +624,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
         const x=20+i++*(w+6);
         box(container,x,427,w,52,0xe1eee4,12);
         label(container,key.slice(5).replace("-","/"),x+w/2,441,11,GARDEN_CONFIG.secondaryInk);
-        label(container,sample.title,x+w/2,462,Math.min(12,(w-6)/sample.title.length),GARDEN_CONFIG.ink,.5,true);
+        const caption = w < 76 && sample.title.length > 4 ? sample.badge : sample.title;
+        label(container,caption,x+w/2,462,Math.min(12,(w-6)/caption.length),GARDEN_CONFIG.ink,.5,true);
         hit(container,x,427,w,52,()=>{
           selectedDay=key;
           month=new Date(key.slice(0,7)+"-01T12:00:00");
@@ -705,6 +707,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       garden.state = {
         ...state,
         readOnly: selectedDay !== today,
+        visitors: samples.get(selectedDay)?.visitors ?? hasVisitors(state,selectedDay),
         tabHeight: navHeight(),
         timers: samples.get(selectedDay)?.timers ?? state.timers.filter((timer) => timerDay(timer) === selectedDay),
         decorations: samples.get(selectedDay)?.decorations ?? state.decorations.filter((item) =>

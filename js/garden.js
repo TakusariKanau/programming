@@ -1,3 +1,4 @@
+import { drawVisitors } from "./visitors.js";
 import { fitPattern } from "./widePattern.js";
 import { sandPlane, sandContours } from "./sandPlane.js";
 import { itemArt, gardenLantern } from "./itemArt.js";
@@ -696,6 +697,7 @@ export class GardenRenderer {
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
     this.drawDecorations(this.gardenLayer, gardenMask);
+    if (this.state.visitors) drawVisitors(gardenArtwork,this.gardenBounds);
 
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
