@@ -56,6 +56,7 @@ function isClosedPattern(type) {
   return [
     "distortedCircle",
     "loop",
+    "heart",
     "star",
     "flower",
     "leaf",
@@ -134,9 +135,15 @@ function createCenterline(parameters, origin, scale) {
           Math.sin(angle) * 0.24 * parameters.length +
           noise * 0.025;
         break;
+      case "heart": {
+        // Smooth lobes, upright in the same ground plane as the other motifs.
+        x = .42*Math.sin(angle)**3;
+        y = (-13*Math.cos(angle)+5*Math.cos(2*angle)+2*Math.cos(3*angle)+Math.cos(4*angle))*.028;
+        break;
+      }
       case "star": {
         const radius =
-          (0.3 + 0.11 * Math.cos(angle * 5)) * parameters.length +
+          (0.3 + (parameters.version===2 ? -0.092*Math.sin(angle*5) : 0.11*Math.cos(angle*5))) * parameters.length +
           noise * 0.015;
         x = Math.cos(angle) * radius;
         y = Math.sin(angle) * radius;
@@ -463,7 +470,7 @@ export class GardenRenderer {
     const parameters = timer.patternParameters;
     const closed = isClosedPattern(parameters.type);
     const bounds = this.gardenBounds;
-    const spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
+    let spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
     const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
     const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
     const shape = timer.widePattern && openSweep
@@ -473,13 +480,32 @@ export class GardenRenderer {
     const raw = createCenterline(motif,origin,timer.widePattern
       ? Math.min(bounds.width,bounds.height)*.88 : getPatternScale(timer,bounds));
     const projected = raw.map(this.plane.project);
+    if (parameters.version===2) {
+      // Area is close to arc length times four tooth spacings. Compensate
+      // for longer closed paths, with bounds for legibility and tight bends.
+      const probe = fitPattern(projected,bounds,timer.axisPosition,closed,spacing);
+      let length=0;
+      for(let i=closed?0:1;i<probe.length;i++){
+        const a=probe[(i+probe.length-1)%probe.length], b=probe[i];
+        length+=Math.hypot(a.x-b.x,a.y-b.y);
+      }
+      const size=Math.min(bounds.width,bounds.height);
+      const targetArea=timer.durationMinutes*bounds.width*size*.011;
+      const limit=size*(parameters.specialId ? .025 : closed ? .048 : .075);
+      const desired=targetArea/(4*length);
+      // Beyond the linear range, approach the safe width gradually.
+      const knee=limit*.6;
+      const extra=Math.max(0,desired-knee);
+      const bounded=Math.min(desired,knee)+extra/(1+extra/(limit-knee));
+      spacing=Math.max(Math.min(2.6,limit),bounded);
+    }
     const centerline = timer.widePattern
       ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing) : projected;
     const offset = n => timer.widePattern
       ? createOffsetPath(centerline,n*spacing,closed)
       : createOffsetPath(raw,n*spacing,closed).map(this.plane.project);
     const geometry = {
-      centerline, edges: [-2,2].map(offset),
+      spacing, centerline, edges: [-2,2].map(offset),
       lines: RAKE_TOOTH_OFFSETS.map(offset), closed,
       width: bounds.width, height: bounds.height
     };
@@ -516,7 +542,7 @@ export class GardenRenderer {
       drawPolyline(
         this.patternRakeGraphic,
         getPathSegment(line, fromProgress, toProgress, geometry.closed),
-        timer.widePattern ? 1.8 : LINE_WIDTH,
+        timer.patternParameters.version===2 ? Math.min(3.6,1+geometry.spacing*.12) : timer.widePattern ? 1.8 : LINE_WIDTH,
         subject.patternColor,
         SAND_LINE_ALPHA
       );

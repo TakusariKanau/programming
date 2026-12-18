@@ -174,6 +174,10 @@ function updateTimer() {
 
 garden = new GardenRenderer({ stage: gardenStage, renderer: app.renderer }, state, {
   onAxisSelected(position) {
+    if (state.selectedDecorationId) {
+      state.selectedDecorationId = null;
+      if (!state.awaitingStartPosition) { redraw(); return; }
+    }
     state.axisPosition = position;
     state.startNotice = "";
     if (state.awaitingStartPosition) {

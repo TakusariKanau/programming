@@ -7,7 +7,7 @@ import {
 
 const curveTypeIds = new Set(PATTERN_CONFIG.curveTypes.map(({ id }) => id));
 const specialPatternIds = new Set(
-  PATTERN_CONFIG.specialRules.map(({ id }) => id)
+  ["heart", ...PATTERN_CONFIG.specialRules.map(({ id }) => id)]
 );
 
 export function isTimerRunning(state) {
@@ -151,7 +151,7 @@ export function isValidPatternParameters(parameters) {
     parameters.specialId === null ||
     specialPatternIds.has(parameters.specialId);
   return (
-    parameters.version === 1 &&
+    [1,2].includes(parameters.version) &&
     validType &&
     validSpecial &&
     (parameters.specialId === null ||
@@ -195,6 +195,18 @@ export function isValidPatternParameters(parameters) {
   );
 }
 
+export function rollPattern(seed) {
+  const random = createRandom(seed);
+  const chance = PATTERN_CONFIG.rareChanceEach;
+  const roll = random();
+  const specialId = roll < chance ? "heart" : roll < 2*chance ? "star" : null;
+  const lines = ["arc","flow","serpentine"];
+  const type = specialId ?? (random()<.5 ? "distortedCircle" : lines[Math.floor(random()*lines.length)]);
+  const params = createPatternParameters(seed ^ 0x7ac301ef, 1, 0);
+  return {...params,version:2,type,specialId,closed:!!specialId || type==="distortedCircle",
+    direction:specialId ? 0 : params.direction};
+}
+
 export function createTimer(
   axisPosition,
   durationMinutes,
@@ -209,14 +221,9 @@ export function createTimer(
   );
   const durationMs = durationMinutes * TIMER_CONFIG.durationUnitMs;
   const patternSeed = createPatternSeed();
-  const patternParameters = createPatternParameters(
-    patternSeed,
-    patternScale,
-    durationMs,
-    generationContext.cumulativeStudyMs,
-    subjectId,
-    generationContext.studiedSubjects
-  );
+  // Keep v1 generation intact for restoring old saves. New draws depend
+  // only on the seed, never on subject, elapsed time or previous results.
+  const patternParameters = rollPattern(patternSeed);
 
   return {
     widePattern: true,

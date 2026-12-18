@@ -133,6 +133,7 @@ export const OBJECT_TYPES = Object.freeze({
 });
 
 export const PATTERN_CONFIG = Object.freeze({
+  rareChanceEach: 0.005,
   sampleCount: 192,
   rakeToothCount: RAKE_TOOTH_COUNT,
   rakeToothOffsets: RAKE_TOOTH_OFFSETS,

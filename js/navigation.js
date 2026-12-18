@@ -140,6 +140,8 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       label(container, item.label, centerX, bottomY + 57, 13,
         active ? 0xc65843 : GARDEN_CONFIG.ink, 0.5, true);
       hit(container, centerX - 48, bottomY - 4, 96, bottomHeight, () => {
+        state.selectedDecorationId = null;
+        state.decorationSelection = null;
         if (item.id === "calendar") {
           page = page === "calendar" ? "garden" : "calendar";
           animateDrawer = page === "calendar";
@@ -335,7 +337,23 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     };
   }
 
-  function drawItemSheet(container, width, height) {
+  function drawDeleteButton(garden,width,height) {
+    const item=garden.state.decorations.find(d=>d.id===state.selectedDecorationId);
+    if(!item || garden.state.readOnly || isTimerRunning(state)) return;
+    const pos=garden.getCanvasPosition(item);
+    const size=Math.min(garden.gardenBounds.width,garden.gardenBounds.height);
+    const radius=size*(item.type === "stone" ? .087 : .052)*item.size*garden.plane.scale(pos.y);
+    const lamp=item.type==="lantern" ? garden.lanternLayout(item) : null;
+    const x=Math.max(22,Math.min(width-22,lamp ? lamp.x+lamp.width*.48 : pos.x+radius+10));
+    const y=Math.max(75,Math.min(height-navHeight()-23,lamp ? lamp.y-lamp.height*.83 : pos.y-radius-10));
+    box(layer,x-16,y-16,32,32,0xfffaf0,16);
+    box(layer,x-14,y-14,28,28,0xd95445,14);
+    label(layer,"×",x,y-1,23,0xffffff,.5,true);
+    hit(layer,x-22,y-22,44,44,()=>garden.callbacks.onDecorationDelete());
+  }
+
+  function drawItemSheet(parent, width, height) {
+    const container = parent.addChild(new Container());
     const sheetHeight = 162;
     const y = height - navHeight() - sheetHeight;
     box(container, 0, y, width, sheetHeight, GARDEN_CONFIG.ui, 18, 0.98);
@@ -357,22 +375,48 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
     const startX = 10;
     const strip = container.addChild(new Container());
     const limit = Math.max(0, owned.length*(cardWidth+gap)+15-width);
-    let offset = 0, origin = 0, moved = false, pointer = null;
+    let gesture=null, moved=false;
     const scroll = value => { strip.x = Math.max(-limit,Math.min(0,value)); };
-    strip.eventMode = "static";
-    strip.on("pointerdown", e => {
-      pointer = e.pointerId;
-      moved = false;
-      origin = e.global.x;
-      offset = strip.x;
+    strip.eventMode="static";
+    strip.on("globalpointermove",e=>{
+      if(gesture?.pointer!==e.pointerId) return;
+      const dx=e.global.x-gesture.x, dy=e.global.y-gesture.y;
+      if(!gesture.mode && Math.hypot(dx,dy)>7){
+        moved=true;
+        gesture.mode=dy < -Math.abs(dx) && selectedDay===today && !isTimerRunning(state)
+          ? "place" : "scroll";
+        if(gesture.mode==="place"){
+          container.alpha=0;
+          gesture.icon=itemArt(parent,gesture.id,e.global.x,e.global.y,25);
+          gesture.icon.eventMode="none";
+        }
+      }
+      if(gesture.mode==="scroll") scroll(gesture.offset+dx);
+      if(gesture.icon){
+        gesture.icon.position.copyFrom(e.global);
+        gesture.icon.alpha=renderer().isInsideGarden(e.global) ? .9 : .35;
+      }
     });
-    strip.on("pointerup", () => { pointer = null; });
-    strip.on("pointerupoutside", () => { pointer = null; });
-    strip.on("globalpointermove", e => {
-      if (pointer !== e.pointerId) return;
-      if (Math.abs(e.global.x-origin)>5) moved = true;
-      if(moved) scroll(offset+e.global.x-origin);
-    });
+    function finish(e){
+      if(gesture?.pointer!==e.pointerId) return;
+      const action=gesture;
+      gesture=null;
+      if(action.mode!=="place") return;
+      const garden=renderer(), bounds=garden.gardenBounds;
+      if(e.type==="pointercancel" || !garden.isInsideGarden(e.global)){
+        container.alpha=1;
+        action.icon.destroy();
+        return;
+      }
+      itemOpen=false;
+      state.awaitingStartPosition=false;
+      state.decorationSelection=action.id;
+      garden.callbacks.onDecorationPlaced({
+        x:(e.global.x-bounds.x)/bounds.width,
+        y:(e.global.y-bounds.y)/bounds.height
+      });
+    }
+    strip.on("pointerup",finish).on("pointerupoutside",finish).on("pointercancel",finish);
     app.view.onwheel = e => { e.preventDefault(); scroll(strip.x-(e.deltaX || e.deltaY)); };
     owned.forEach(([id, item], index) => {
       const x = startX + index * (cardWidth + gap);
@@ -383,14 +427,18 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       itemArt(strip,id,cx,y+76,Math.min(21,cardWidth*.36));
       label(strip,item.label,cx,y+111,12,GARDEN_CONFIG.ink,0.5,true);
       label(strip,"×"+state.inventory[id],cx,y+131,12,GARDEN_CONFIG.secondaryInk);
-      hit(strip,x,y+46,cardWidth,103,()=>{
-        if(moved) return;
+      const target=hit(strip,x,y+46,cardWidth,103,()=>{
+        if(moved || selectedDay!==today || isTimerRunning(state)) return;
         state.decorationSelection =
           state.decorationSelection === id ? null : id;
         state.awaitingStartPosition = false;
         state.startNotice = state.decorationSelection ? "庭に配置する位置をタップ" : "";
         itemOpen = false;
         draw();
+      });
+      target.on("pointerdown",e=>{
+        moved=false;
+        gesture={id,pointer:e.pointerId,x:e.global.x,y:e.global.y,offset:strip.x};
       });
     });
   }
@@ -586,6 +634,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
         slide(start);
       }
     } else {
+      if(!itemOpen && !timerOpen && !state.pendingReward) drawDeleteButton(renderer(),width,height);
       if (itemOpen) drawItemSheet(layer,width,height);
       if (timerOpen) drawTimerPopup(layer,width,height);
     }
