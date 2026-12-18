@@ -1,12 +1,13 @@
 // Fit the projected motif before offsetting the teeth, so spacing is measured
 // in screen pixels. Keep the tap's depth and limit rotation for open strokes.
-export function fitPattern(points, bounds, anchor, closed, spacing) {
+export function fitPattern(points, bounds, anchor, closed, spacing, passes = 1) {
   const { width, height, x, y } = bounds;
-  const margin = spacing*2+1;
+  const bandWidth = spacing * 4 * passes;
+  const margin = bandWidth/2+1;
   const xs=points.map(p=>p.x), ys=points.map(p=>p.y);
   const minX=Math.min(...xs), minY=Math.min(...ys);
   const spanX=Math.max(...xs)-minX || 1, spanY=Math.max(...ys)-minY || 1;
-  const w=closed ? width-3*spacing+1 : width+spacing*4;
+  const w=closed ? width-bandWidth+spacing+1 : width+bandWidth;
   const h=Math.min(height-2*margin,Math.max(height*(closed ? .58 : .16),w*spanY/spanX));
   const top=y+margin+(height-h-2*margin)*anchor.y;
   let path=points.map(p=>({
@@ -44,7 +45,7 @@ export function fitPattern(points, bounds, anchor, closed, spacing) {
       const u=Math.hypot(p.x-a.x,p.y-a.y),v=Math.hypot(b.x-p.x,b.y-p.y);
       const chord=Math.hypot(b.x-a.x,b.y-a.y);
       const cross=Math.abs((p.x-a.x)*(b.y-p.y)-(b.x-p.x)*(p.y-a.y));
-      const tight=2*cross*spacing*2.1>u*v*chord;
+      const tight=2*cross*bandWidth*.525>u*v*chord;
       if(!tight && pass>3) return p;
       changed=true;
       const t=tight ? .23 : .16;
