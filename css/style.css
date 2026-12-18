@@ -30,3 +30,31 @@ canvas {
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   padding-top: env(safe-area-inset-top, 0px);
 }
+
+/* Keep the entire phone layout visible in wide windows. */
+@media (min-width: 600px), (orientation: landscape) {
+  body {
+    display: grid;
+    place-items: center;
+    background: #e5ebe5;
+  }
+
+  #app {
+    --garden-width: 393;
+    --garden-height: 852;
+    --safe-bottom: 0px;
+    min-height: 0;
+    padding-top: 0;
+    width: min(393px, 100vw, calc(100vh * 393 / 852));
+    width: min(393px, 100vw, calc(100dvh * 393 / 852));
+    height: auto;
+    aspect-ratio: 393 / 852;
+    box-shadow: 0 0 32px rgb(32 64 50 / 12%);
+  }
+
+  /* Override Pixi's inline pixel size while retaining its logical coordinates. */
+  #app canvas {
+    width: 100% !important;
+    height: 100% !important;
+  }
+}
