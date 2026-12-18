@@ -25,6 +25,14 @@ export function itemArt(parent, type, x, y, radius, angle = 0, shadow = false) {
       oval(0xfff5db,...p(0,-12),2.6,2.6);
     }
     oval(0xf8c662,0,0,6,6);
+  } else if (type === "fallenLeaf") {
+    g.beginFill(0xf1ac49).moveTo(-27,26).quadraticCurveTo(-46,-23,40,-39)
+      .quadraticCurveTo(43,30,-27,26).endFill();
+    g.beginFill(0xd98136).moveTo(-27,26).lineTo(40,-39)
+      .quadraticCurveTo(43,30,-27,26).endFill();
+    g.lineStyle(3,0x955329).moveTo(-42,40).lineTo(26,-25);
+    g.lineStyle(2,0xb9662d).moveTo(-10,9).lineTo(-11,-10).moveTo(-10,9).lineTo(12,9)
+      .moveTo(6,-6).lineTo(6,-22).moveTo(6,-6).lineTo(23,-6);
   } else if (type === "maple") {
     g.lineStyle(4,0xdb5141).moveTo(-16,44).quadraticCurveTo(-3,38,0,15).lineStyle(0);
     for(let i=-3;i<=3;i++){

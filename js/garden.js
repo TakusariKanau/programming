@@ -1,3 +1,4 @@
+import { drawVisitors } from "./visitors.js";
 import { fitPattern } from "./widePattern.js";
 import { sandPlane, sandContours } from "./sandPlane.js";
 import { itemArt, gardenLantern } from "./itemArt.js";
@@ -473,9 +474,8 @@ export class GardenRenderer {
     const [fx,fy,fw,fh]=timer.frame ?? [0,0,1,1];
     const bounds = {x:full.x+fx*full.width,y:full.y+fy*full.height,
       width:fw*full.width,height:fh*full.height};
-    const fixedPitch = parameters.version === 2;
     let passes = 1;
-    const spacing = fixedPitch ? SAND_LINE_SPACING / RAKE_TOOTH_OFFSETS.length : timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
+    let spacing = timer.widePattern ? Math.min(8,bounds.width/48,bounds.height/18) : LINE_SPACING;
     const origin = this.plane.ground(this.getCanvasPosition(timer.axisPosition));
     const openSweep = ["arc","serpentine","flow","wave"].includes(parameters.type);
     const shape = timer.widePattern && openSweep
@@ -485,8 +485,8 @@ export class GardenRenderer {
     const raw = createCenterline(motif,origin,timer.widePattern
       ? Math.min(bounds.width,bounds.height)*.88 : getPatternScale(timer,bounds));
     const projected = raw.map(this.plane.project);
-    if (fixedPitch) {
-      // Cover more sand with adjacent four-tooth passes at the same pitch.
+    if (parameters.version === 2 && timer.frame) {
+      // Miniature sample gardens use their original four-line artwork.
       const probe = fitPattern(projected,bounds,timer.axisPosition,closed,spacing);
       let length=0;
       for(let i=closed?0:1;i<probe.length;i++){
@@ -501,7 +501,15 @@ export class GardenRenderer {
       const knee=limit*.6;
       const extra=Math.max(0,desired-knee);
       const bounded=Math.min(desired,knee)+extra/(1+extra/(limit-knee));
-      passes = Math.max(1, Math.round(bounded / spacing));
+      spacing = Math.max(Math.min(2.6,limit),bounded);
+    } else if (parameters.version === 2) {
+      // Each full hour doubles the number of adjacent four-tooth passes.
+      // Keep enough room inside bends for the innermost contour.
+      const hours = Math.floor(timer.durationMs / 3600000);
+      const maxWidth = Math.min(bounds.width,bounds.height) *
+        (parameters.specialId ? .20 : closed ? .38 : .60);
+      const maxPasses = Math.max(1, Math.floor(maxWidth / (spacing * RAKE_TOOTH_OFFSETS.length)));
+      passes = Math.min(maxPasses, 2 ** hours);
     }
     const centerline = timer.widePattern
       ? fitPattern(projected,bounds,timer.axisPosition,closed,spacing,passes) : projected;
@@ -549,7 +557,7 @@ export class GardenRenderer {
       drawPolyline(
         this.patternRakeGraphic,
         getPathSegment(line, fromProgress, toProgress, geometry.closed),
-        timer.patternParameters.version===2 ? SAND_LINE_WIDTH : timer.widePattern ? 1.8 : LINE_WIDTH,
+        timer.patternParameters.version===2 ? Math.min(3.6,1+geometry.spacing*.12) : timer.widePattern ? 1.8 : LINE_WIDTH,
         subject.patternColor,
         SAND_LINE_ALPHA
       );
@@ -689,6 +697,7 @@ export class GardenRenderer {
     this.axisGraphic = new PIXI.Graphics();
     gardenArtwork.addChild(this.axisGraphic);
     this.drawDecorations(this.gardenLayer, gardenMask);
+    if (this.state.visitors) drawVisitors(gardenArtwork,this.gardenBounds);
 
     this.gardenTexture = PIXI.RenderTexture.create({
       width,
