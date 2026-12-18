@@ -1,3 +1,4 @@
+import { initMusic, musicStatus, toggleMusic } from "./bgm.js";
 import { demoGardens } from "./demoGardens.js";
 import { itemArt } from "./itemArt.js";
 import {
@@ -45,6 +46,7 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
   let month = new Date(`${today.slice(0, 7)}-01T12:00:00`);
   let itemOpen = false;
   let timerOpen = false;
+  initMusic(() => { if (settingsOpen) draw(); });
   let settingsOpen = false;
   let settingsFrame = 0;
   let settingsY = null;
@@ -539,6 +541,16 @@ export function createNavigation(app, state, stage, renderer, save, callbacks = 
       closeSettings();
     });
     label(container, "‹ 戻る", 18, 28, 13, GARDEN_CONFIG.ink, 0);
+
+    const music = musicStatus();
+    const playing = music === "ON";
+    box(container, width-108, 12, 92, 32, playing ? GARDEN_CONFIG.ink : 0xece9df, 16);
+    label(container, "BGM  " + music, width-62, 28, 13,
+      playing ? 0xffffff : GARDEN_CONFIG.ink, .5, true);
+    hit(container, width-110, 6, 96, 44, () => {
+      toggleMusic();
+      draw();
+    });
 
     label(container, "1日の目標", 20, 82, 13, GARDEN_CONFIG.secondaryInk, 0);
     box(container, 20, 100, width - 40, 54, 0xf2eee3, 14);
